@@ -15,6 +15,8 @@ npm i
 npm run dev
 ```
 
+Run script assumes minikube is used.
+
 The run script exposes backend server's port 8080, and port forwards it to localhost port 8080. Frontend is run locally. Access it at `localhost:5173`. Setup this way for easy access to npm dev stuff like hot reloading.
 
 
