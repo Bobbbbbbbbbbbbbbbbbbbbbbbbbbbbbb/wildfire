@@ -9,6 +9,7 @@ def on_message(c, u, msg):
     _, dev, kind = msg.topic.split("/")
     if kind == "hb":
         last_seen[dev] = time.time()
+        print("hb", dev, msg.payload.decode())
         if dev in missed:
             missed.discard(dev)
             print("RECOVERED", dev)
