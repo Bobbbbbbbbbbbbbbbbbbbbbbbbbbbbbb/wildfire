@@ -1,3 +1,6 @@
+# Wildfire IoT
+
+```
 # 1. Start the cluster
 minikube start
 
@@ -9,3 +12,4 @@ kubectl apply -f wildfire.yaml
 
 # 4. Check everything is up
 kubectl get pods
+```
