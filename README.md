@@ -3,6 +3,8 @@
 Devices -> MQTT Broker (Mosquitto) -> Backend
 
 ```
+# 0. Make sure your docker daemon is running.
+
 # 1. Start your cluster (e.g. minikube)
 minikube start
 
