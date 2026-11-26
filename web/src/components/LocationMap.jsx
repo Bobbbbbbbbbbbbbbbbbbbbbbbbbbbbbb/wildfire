@@ -1,7 +1,7 @@
 import "leaflet/dist/leaflet.css";
-import { Fragment, useCallback, useEffect, useMemo, useRef } from "react";
-import { Circle, CircleMarker, MapContainer, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
-import { areaCentre } from "../lib/geo";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import L from "leaflet";
+import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 
 const VICTORIA = [-37.4, 144.6];
 const DATA = "#ff8f45";
@@ -17,10 +17,10 @@ function areaCorners(a) {
   ];
 }
 
-// Keep the located areas (not just their centres) in view. Leaflet measures its box
+// Keep the gateway areas and every install position in view. Leaflet measures its box
 // once, so re-measure and re-fit whenever the panel's size changes, until the user
 // drags or zooms; after that the view is theirs.
-function FitAreas({ areas }) {
+function FitAreas({ corners: next }) {
   const map = useMap();
   const corners = useRef([]);
   const userMoved = useRef(false);
@@ -34,11 +34,12 @@ function FitAreas({ areas }) {
     fitting.current = false;
   }, [map]);
 
+  // Polls hand over a new array every few seconds; refit only when the points change.
+  const key = JSON.stringify(next);
   useEffect(() => {
-    const hadNone = !corners.current.length;
-    corners.current = areas.flatMap(areaCorners);
-    if (hadNone) fit();
-  }, [areas, fit]);
+    corners.current = JSON.parse(key);
+    fit();
+  }, [key, fit]);
 
   useEffect(() => {
     const ro = new ResizeObserver(fit);
@@ -55,15 +56,39 @@ function FitAreas({ areas }) {
   return null;
 }
 
+const GATEWAY_ICON = {
+  idle: L.divIcon({ className: "gw-icon", iconSize: [12, 12] }),
+  active: L.divIcon({ className: "gw-icon is-active", iconSize: [14, 14] }),
+};
+
+const ll = (p) => [p.latitude, p.longitude];
+
+function AreaShape({ area, pathOptions }) {
+  return area.areaType === "CIRCLE" ? (
+    <Circle center={ll(area.center)} radius={area.radius} pathOptions={pathOptions} interactive={false} />
+  ) : (
+    <Polygon positions={area.boundary.map(ll)} pathOptions={pathOptions} interactive={false} />
+  );
+}
+
 /**
- * Each detector's network location. The true area (polygon or circle, at its real size)
- * is drawn, plus a fixed-size dot for the detector's install position.
- * The selected device takes the data hue; a silent detector's area is dashed.
+ * The mesh. Each gateway (square) carries the SIM, so its network area, at its true
+ * size, is drawn around it; sensors (dots) sit at their install positions with a line
+ * to the gateway they relay through. The selected sensor and its gateway take the data
+ * hue; a silent sensor is faded with a dashed link.
  */
 export default function LocationMap({ locations, selectedId, silentIds, onSelect }) {
-  const located = useMemo(() => locations.filter((l) => l.status === "located"), [locations]);
-  const points = useMemo(() => located.map((l) => areaCentre(l.area)), [located]);
-  const areas = useMemo(() => located.map((l) => l.area), [located]);
+  const gateways = useMemo(() => locations.filter((l) => l.kind === "gateway"), [locations]);
+  const sensors = useMemo(() => locations.filter((l) => l.kind === "sensor" && l.position), [locations]);
+  const gatewayAt = useMemo(() => Object.fromEntries(gateways.map((g) => [g.device, g.position])), [gateways]);
+  const activeGateway = sensors.find((s) => s.device === selectedId)?.gateway;
+  const corners = useMemo(
+    () => [
+      ...gateways.flatMap((g) => (g.area ? areaCorners(g.area) : [ll(g.position)])),
+      ...sensors.map((s) => ll(s.position)),
+    ],
+    [gateways, sensors],
+  );
 
   return (
     <div className="map">
@@ -74,56 +99,81 @@ export default function LocationMap({ locations, selectedId, silentIds, onSelect
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           maxZoom={19}
         />
-        <FitAreas areas={areas} />
-        {located.map((l, i) => {
-          const selected = l.device === selectedId;
-          const silent = silentIds.has(l.device);
-          const colour = selected ? DATA : OTHER;
-          const path = {
-            color: colour,
-            weight: selected ? 2 : 1.5,
-            dashArray: silent ? "4 4" : null,
-            fillColor: colour,
-            fillOpacity: selected ? 0.18 : 0.08,
-          };
-          const events = { click: () => onSelect(l.device) };
+        <FitAreas corners={corners} />
+
+        {gateways.map((g) => {
+          if (!g.area) return null;
+          const active = g.device === activeGateway;
+          const colour = active ? DATA : OTHER;
           return (
-            <Fragment key={l.device}>
-              {l.area.areaType === "CIRCLE" ? (
-                <Circle
-                  center={[l.area.center.latitude, l.area.center.longitude]}
-                  radius={l.area.radius}
-                  pathOptions={path}
-                  eventHandlers={events}
-                />
-              ) : (
-                <Polygon
-                  positions={l.area.boundary.map((p) => [p.latitude, p.longitude])}
-                  pathOptions={path}
-                  eventHandlers={events}
-                />
-              )}
-              <CircleMarker
-                center={points[i]}
-                radius={selected ? 6 : 5}
-                pathOptions={{ color: "#070d1a", weight: 2, fillColor: colour, fillOpacity: silent ? 0.45 : 1 }}
-                eventHandlers={events}
-              >
-                {/* Nodes sit ~300 m apart, so only the selected one keeps its label; the rest show on hover. */}
-                <Tooltip
-                  key={selected ? "pinned" : "hover"}
-                  direction="right"
-                  offset={[8, 0]}
-                  permanent={selected}
-                  className="map-label"
-                >
-                  {l.device}
-                  {silent ? " · silent" : ""}
-                </Tooltip>
-              </CircleMarker>
-            </Fragment>
+            <AreaShape
+              key={`${g.device}-area`}
+              area={g.area}
+              pathOptions={{ color: colour, weight: active ? 2 : 1.5, fillColor: colour, fillOpacity: active ? 0.14 : 0.06 }}
+            />
           );
         })}
+
+        {sensors.map((s) => {
+          const to = gatewayAt[s.gateway];
+          if (!to) return null;
+          const selected = s.device === selectedId;
+          return (
+            <Polyline
+              key={`${s.device}-link`}
+              positions={[ll(s.position), ll(to)]}
+              interactive={false}
+              pathOptions={{
+                color: selected ? DATA : OTHER,
+                weight: 1,
+                opacity: selected ? 0.9 : 0.5,
+                dashArray: silentIds.has(s.device) ? "3 4" : null,
+              }}
+            />
+          );
+        })}
+
+        {sensors.map((s) => {
+          const selected = s.device === selectedId;
+          const silent = silentIds.has(s.device);
+          const colour = selected ? DATA : OTHER;
+          return (
+            <CircleMarker
+              key={s.device}
+              center={ll(s.position)}
+              radius={selected ? 6 : 5}
+              pathOptions={{ color: "#070d1a", weight: 2, fillColor: colour, fillOpacity: silent ? 0.4 : 1 }}
+              eventHandlers={{ click: () => onSelect(s.device) }}
+            >
+              {/* Sensors sit 300-400 m apart, so only the selected one keeps its label; the rest show on hover. */}
+              <Tooltip
+                key={selected ? "pinned" : "hover"}
+                direction="right"
+                offset={[8, 0]}
+                permanent={selected}
+                className="map-label"
+              >
+                {s.device}
+                {silent ? " · silent" : ""}
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
+
+        {gateways.map((g) => (
+          <Marker
+            key={g.device}
+            position={ll(g.position)}
+            icon={g.device === activeGateway ? GATEWAY_ICON.active : GATEWAY_ICON.idle}
+            interactive={false}
+            keyboard={false}
+          >
+            <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
+              {g.device}
+              {g.status === "located" ? "" : ` · ${g.error?.status ?? "no fix"}`}
+            </Tooltip>
+          </Marker>
+        ))}
       </MapContainer>
     </div>
   );

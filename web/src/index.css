@@ -749,6 +749,69 @@ h1 {
 .map .leaflet-tooltip.map-label::before {
   display: none;
 }
+/* Gateways are squares so they read apart from sensor dots at any zoom. */
+.map .gw-icon {
+  background: var(--text);
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+}
+.map .gw-icon.is-active {
+  background: var(--data);
+}
+.map .leaflet-tooltip.map-label-gw {
+  color: var(--muted);
+}
+
+.loc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.loc-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.loc-sensors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sensor-chip {
+  position: relative;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+.sensor-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.sensor-chip.is-selected {
+  border-color: var(--accent);
+}
+.sensor-chip.is-silent {
+  color: var(--faint);
+  border-style: dashed;
+}
+.sensor-chip:disabled {
+  color: var(--faint);
+  background: none;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sensor-chip:hover:not(:disabled):not(.is-selected) {
+    border-color: var(--control);
+  }
+}
 
 .loc-list {
   list-style: none;
@@ -774,7 +837,6 @@ h1 {
   color: var(--text);
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 .loc-id,
 .loc-detail {
@@ -954,6 +1016,7 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
   .button,
+  .sensor-chip,
   .slice-grip,
   .lock-label::after,
   .lock-shackle {

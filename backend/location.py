@@ -1,12 +1,13 @@
-"""Network location for each detector's SIM (Telstra Location Retrieval, CAMARA).
+"""Network location for the mesh's gateways (Telstra Location Retrieval, CAMARA).
 
-Each detector carries a SIM. When a detector first reports, and again when it goes
-silent, the backend asks the network where that SIM is. A silent detector's last
-known location is how an outage gets placed on the map.
+Sensors talk LoRa only: no SIM, so no cellular battery cost, and their position is the
+one recorded at install. Each sensor relays through a gateway, and only gateways carry
+SIMs. The backend asks the network where a gateway is at startup, on request, and
+whenever one of its sensors goes silent, which is how an outage gets placed.
 
-Proof of concept: the sandbox only answers around Melbourne CBD, so the area the
-API returns is kept at its real size and shape, then moved to the detector's demo
-site in bushfire country. The UI labels this.
+Proof of concept: the sandbox only answers around Melbourne CBD, so the area the API
+returns is kept at its real size and shape, then moved to the gateway's demo site in
+bushfire country. The UI labels this.
 
 LOCATION_MODE=mock (default) serves saved sandbox responses, so the demo needs no
 token. LOCATION_MODE=sandbox calls the real sandbox; see _post_sandbox below.
@@ -61,47 +62,57 @@ MOCK_RESPONSES = {
     }),
 }
 
-# The mesh: 8 detectors in one forest, Mount Disappointment State Forest, inside the
-# Kilmore East fire of Black Saturday (7 Feb 2009). The fire ran through here at its
-# fastest (about 9 km/h in tall eucalypt forest). A 4 x 2 grid 300 m apart, the upper
-# end of commercial LoRa-mesh sensor spacing, each node nudged off the grid by up to
-# ~60 m. Coordinates are approximate demo positions.
-MESH_ORIGIN = (-37.4250, 145.1350)  # north-west node
-SPACING_M = 300
+# The mesh, in Mount Disappointment State Forest, inside the Kilmore East fire of
+# Black Saturday (7 Feb 2009), where the fire ran at its fastest. Three clusters laid
+# along the fire's south-east run, gateways about 3 km apart (commercial LoRa meshes
+# put mesh gateways 2-6 km apart), sensors 300-400 m apart around their gateway.
+# Coordinates are approximate demo positions.
 M_PER_DEG_LAT = 111_320
 M_PER_DEG_LON = 111_320 * 0.7944  # cos(37.4 deg)
 
-# Fixed nudges (metres north, metres east) so the layout is the same on every restart.
-JITTER = [(24, -16), (-44, 36), (12, 56), (-28, -48),
-          (48, 20), (-16, -36), (36, -60), (-52, 8)]
-
-# Scenario per node: mostly located, with one of each error somewhere in the mesh.
-# phone: the sandbox trigger number. Only +61400002001 (polygon) is confirmed; copy the
-# others from each scenario's Body tab before using sandbox mode.
+# Sandbox trigger numbers. Only +61400002001 (polygon) is confirmed; copy the others
+# from each scenario's Body tab before using sandbox mode.
 TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None, "identifier_not_found": None}
-SCENARIOS = ["polygon", "circle", "polygon", "unable_to_locate",
-             "circle", "polygon", "identifier_not_found", "circle"]
+
+# gateway -> install position, cluster name, sandbox scenario, and its sensors as
+# (device, metres north, metres east) of the gateway. 3 / 3 / 2 sensors.
+CLUSTERS = {
+    "gateway-0": {"at": (-37.4030, 145.1040), "name": "NW cluster", "scenario": "polygon",
+                  "sensors": [("device-0", 180, -110), ("device-1", -150, -170), ("device-2", -40, 210)]},
+    "gateway-1": {"at": (-37.4220, 145.1300), "name": "Central cluster", "scenario": "circle",
+                  "sensors": [("device-3", 170, 140), ("device-4", -180, 90), ("device-5", 20, -230)]},
+    "gateway-2": {"at": (-37.4410, 145.1560), "name": "SE cluster", "scenario": "unable_to_locate",
+                  "sensors": [("device-6", 160, 130), ("device-7", -170, -90)]},
+}
 
 
-def _mesh():
-    sims = {}
-    for i, scenario in enumerate(SCENARIOS):
-        row, col = divmod(i, 4)
-        north = -row * SPACING_M + JITTER[i][0]
-        east = col * SPACING_M + JITTER[i][1]
-        sims[f"device-{i}"] = {
-            "scenario": scenario,
-            "phone": TRIGGERS[scenario],
-            "site": f"Mt Disappointment · {'AB'[row]}{col + 1}",
-            "lat": round(MESH_ORIGIN[0] + north / M_PER_DEG_LAT, 6),
-            "lon": round(MESH_ORIGIN[1] + east / M_PER_DEG_LON, 6),
+def _point(lat, lon):
+    return {"latitude": round(lat, 6), "longitude": round(lon, 6)}
+
+
+def _layout():
+    gateways, sensors = {}, {}
+    for gw, c in CLUSTERS.items():
+        lat, lon = c["at"]
+        gateways[gw] = {
+            "scenario": c["scenario"],
+            "phone": TRIGGERS[c["scenario"]],
+            "site": f"Mt Disappointment · {c['name']}",
+            "position": _point(lat, lon),
+            "sensors": [d for d, _, _ in c["sensors"]],
         }
-    return sims
+        for i, (dev, north, east) in enumerate(c["sensors"], 1):
+            sensors[dev] = {
+                "gateway": gw,
+                "site": f"{c['name']} · S{i}",
+                "position": _point(lat + north / M_PER_DEG_LAT, lon + east / M_PER_DEG_LON),
+            }
+    return gateways, sensors
 
 
-# Which SIM sits in which detector, and where it is installed.
-# Device names come from the StatefulSet in wildfire.yaml (device-0 ... device-7).
-SIMS = _mesh()
+# Which gateway holds which SIM, and which sensors relay through it. Sensor names come
+# from the StatefulSet in wildfire.yaml (device-0 ... device-7).
+GATEWAYS, SENSORS = _layout()
 
 locations = {}  # device -> latest result, served by GET /locations
 _lock = threading.Lock()
@@ -115,7 +126,7 @@ def _post_sandbox(phone):
     """Real sandbox call. Commented out while tokens have to be regenerated by hand.
 
     To enable: set LOCATION_MODE=sandbox and TELSTRA_TOKEN (from a Kubernetes Secret),
-    fill in the trigger numbers in SIMS, then uncomment the body below.
+    fill in the trigger numbers in TRIGGERS, then uncomment the body below.
     """
     raise RuntimeError("Sandbox calls are disabled; set LOCATION_MODE=mock")
     # import json
@@ -173,43 +184,74 @@ def _move(area, lat, lon):
     return moved
 
 
-def locate(device, reason):
-    """Ask the network where this device's SIM is, and store the result."""
-    sim = SIMS.get(device)
+def _locate_gateway(gw, reason, trigger=None):
+    """Ask the network where this gateway's SIM is, and store the result."""
+    g = GATEWAYS[gw]
     result = {
-        "device": device,
-        "reason": reason,  # "first-seen", "silent" or "manual"
+        "kind": "gateway",
+        "device": gw,
+        "reason": reason,  # "startup", "silent" (one of its sensors) or "manual"
+        "trigger": trigger,  # the sensor that went silent, if any
         "checkedAt": time.time(),
         "source": MODE,
-        "site": sim["site"] if sim else None,
-        "phoneNumber": sim["phone"] if sim else None,
+        "site": g["site"],
+        "position": g["position"],
+        "sensors": g["sensors"],
+        "phoneNumber": g["phone"],
     }
-    if not sim:
-        result.update(status="no-sim", error={"message": "No SIM registered for this device"})
+    try:
+        status, body = _fetch(g)
+    except Exception as e:  # network down, token expired, sandbox disabled
+        status, body = 0, {"message": str(e), "code": "REQUEST_FAILED"}
+    if status == 200 and "area" in body:
+        p = g["position"]
+        result.update(
+            status="located",
+            lastLocationTime=body.get("lastLocationTime"),
+            area=_move(body["area"], p["latitude"], p["longitude"]),
+            sandboxArea=body["area"],
+        )
     else:
-        try:
-            status, body = _fetch(sim)
-        except Exception as e:  # network down, token expired, sandbox disabled
-            status, body = 0, {"message": str(e), "code": "REQUEST_FAILED"}
-        if status == 200 and "area" in body:
-            result.update(
-                status="located",
-                lastLocationTime=body.get("lastLocationTime"),
-                area=_move(body["area"], sim["lat"], sim["lon"]),
-                sandboxArea=body["area"],
-            )
-        else:
-            result.update(status="unavailable", error={
-                "status": body.get("status", status),
-                "code": body.get("code"),
-                "message": body.get("message"),
-            })
+        result.update(status="unavailable", error={
+            "status": body.get("status", status),
+            "code": body.get("code"),
+            "message": body.get("message"),
+        })
+    with _lock:
+        locations[gw] = result
+    print("LOCATION", gw, reason, trigger or "", result["status"])
+    return result
+
+
+def locate(device, reason):
+    """A sensor reported first, or went silent: record it, and when it goes silent ask
+    where its gateway is, which places the outage. Gateways can be located directly."""
+    if device in GATEWAYS:
+        return _locate_gateway(device, reason)
+    s = SENSORS.get(device)
+    result = {
+        "kind": "sensor",
+        "device": device,
+        "reason": reason,  # "first-seen" or "silent"
+        "checkedAt": time.time(),
+        "status": "relayed" if s else "unknown",
+        "gateway": s["gateway"] if s else None,
+        "site": s["site"] if s else None,
+        "position": s["position"] if s else None,
+    }
     with _lock:
         locations[device] = result
-    print("LOCATION", device, reason, result["status"])
+    if s and reason == "silent":
+        _locate_gateway(s["gateway"], "silent", trigger=device)
     return result
 
 
 def locate_async(device, reason):
     """Never block MQTT handling on a network call."""
     threading.Thread(target=locate, args=(device, reason), daemon=True).start()
+
+
+def start():
+    """Locate every gateway once at startup."""
+    for gw in GATEWAYS:
+        locate_async(gw, "startup")

@@ -15,13 +15,13 @@ def get_locations():
     return jsonify(list(location.locations.values()))
 
 
-@app.route("/locations/<device>/check", methods=["POST"])
-def check_location(device):
-    """Locate one device now, on request. In mock mode (the default) this serves the
+@app.route("/locations/<gateway>/check", methods=["POST"])
+def check_location(gateway):
+    """Locate one gateway now, on request. In mock mode (the default) this serves the
     saved sandbox response with a fresh timestamp; no real API call is made."""
-    if device not in location.SIMS and device not in location.locations:
-        return jsonify({"message": f"Unknown device {device}"}), 404
-    return jsonify(location.locate(device, "manual"))
+    if gateway not in location.GATEWAYS:
+        return jsonify({"message": f"{gateway} is not a gateway with a SIM"}), 404
+    return jsonify(location.locate(gateway, "manual"))
 
 
 if __name__ == "__main__":

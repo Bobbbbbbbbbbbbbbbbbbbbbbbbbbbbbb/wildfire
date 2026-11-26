@@ -8,47 +8,44 @@ const ERROR_TEXT = {
   REQUEST_FAILED: "Request failed",
 };
 
-function Detail({ l }) {
-  if (l.status === "located") {
+function Detail({ g }) {
+  if (g.status === "located") {
     return (
       <>
-        <span className="loc-main">{areaSize(l.area)}</span>
+        <span className="loc-main">{areaSize(g.area)}</span>
         <span className="loc-sub num">
-          {l.area.areaType === "CIRCLE" ? "Circle" : "Polygon"} · seen {fmtTime(Date.parse(l.lastLocationTime) / 1000)}
+          {g.area.areaType === "CIRCLE" ? "Circle" : "Polygon"} · seen {fmtTime(Date.parse(g.lastLocationTime) / 1000)}
         </span>
-      </>
-    );
-  }
-  if (l.status === "no-sim") {
-    return (
-      <>
-        <span className="loc-main muted">No SIM registered</span>
-        <span className="loc-sub">Not in the SIM table</span>
       </>
     );
   }
   return (
     <>
       <span className="loc-main">
-        <span className="pill pill-negative">{l.error?.status ?? "—"}</span>
-        {ERROR_TEXT[l.error?.code] ?? "Location unavailable"}
+        <span className="pill pill-negative">{g.error?.status ?? "—"}</span>
+        {ERROR_TEXT[g.error?.code] ?? "Location unavailable"}
       </span>
       {/* CAMARA codes carry an API prefix ("LOCATION_RETRIEVAL."); the full code stays in the tooltip. */}
-      <span className="loc-sub" title={l.error?.code}>
-        {l.error?.code?.split(".").pop() ?? "No error code"}
+      <span className="loc-sub" title={g.error?.code}>
+        {g.error?.code?.split(".").pop() ?? "No error code"}
       </span>
     </>
   );
 }
 
-const REASON_TEXT = {
-  "first-seen": "when first seen",
-  silent: "after it went silent",
-  manual: "on request",
-};
+function reasonText(g) {
+  if (g.reason === "silent") return `after ${g.trigger ?? "a sensor"} went silent`;
+  if (g.reason === "manual") return "on request";
+  if (g.reason === "startup") return "at startup";
+  return g.reason;
+}
 
 export default function LocationPanel({ locations, error, selectedId, silentIds, onSelect, onCheck, checking }) {
-  const source = locations[0]?.source;
+  const source = locations.find((l) => l.kind === "gateway")?.source;
+  const gateways = locations.filter((l) => l.kind === "gateway");
+  const heard = new Set(locations.filter((l) => l.kind === "sensor").map((l) => l.device));
+  const selectedGateway = locations.find((l) => l.kind === "sensor" && l.device === selectedId)?.gateway;
+
   return (
     <section className="panel locations" aria-labelledby="loc-title">
       <header className="panel-head">
@@ -56,41 +53,65 @@ export default function LocationPanel({ locations, error, selectedId, silentIds,
         <span className="panel-meta">
           {error
             ? "Couldn't load locations"
-            : `Area size from Telstra ${source === "sandbox" ? "sandbox" : "sandbox responses (saved)"} · positions simulated`}
+            : `Gateway areas from Telstra ${source === "sandbox" ? "sandbox" : "sandbox responses (saved)"} · install positions simulated`}
         </span>
       </header>
       <div className="locations-body">
         <LocationMap locations={locations} selectedId={selectedId} silentIds={silentIds} onSelect={onSelect} />
-        <ul className="loc-list">
-          {locations.map((l) => (
-            <li key={l.device} className={l.device === selectedId ? "is-selected" : ""}>
-              <button type="button" className="loc-row" onClick={() => onSelect(l.device)} aria-pressed={l.device === selectedId}>
-                <span className="loc-id">
-                  <span className="mono id">{l.device}</span>
-                  <span className="loc-site">{l.site ?? "—"}</span>
+        <div className="loc-side">
+          <p className="loc-note">
+            Only gateways carry a SIM. Sensors relay to them over LoRa and keep the position recorded at install.
+          </p>
+          <ul className="loc-list">
+            {gateways.map((g) => (
+              <li key={g.device} className={g.device === selectedGateway ? "is-selected" : ""}>
+                <div className="loc-row">
+                  <span className="loc-id">
+                    <span className="mono id">{g.device}</span>
+                    <span className="loc-site">{g.site ?? "—"}</span>
+                  </span>
+                  <span className="loc-detail">
+                    <Detail g={g} />
+                  </span>
+                </div>
+                <span className="loc-checked">
+                  <span className="num">
+                    Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => onCheck(g.device)}
+                    disabled={checking.has(g.device)}
+                    aria-label={`Check ${g.device}'s location now`}
+                  >
+                    {checking.has(g.device) ? "Checking…" : "Check now"}
+                  </button>
                 </span>
-                <span className="loc-detail">
-                  <Detail l={l} />
+                <span className="loc-sensors" aria-label={`Sensors relaying through ${g.device}`}>
+                  {g.sensors.map((d) => {
+                    const silent = silentIds.has(d);
+                    const state = !heard.has(d) ? "not heard yet" : silent ? "silent" : null;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`sensor-chip mono ${silent ? "is-silent" : ""} ${d === selectedId ? "is-selected" : ""}`}
+                        onClick={() => onSelect(d)}
+                        aria-pressed={d === selectedId}
+                        disabled={!heard.has(d)}
+                        title={state ? `${d}, ${state}` : d}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
                 </span>
-              </button>
-              <span className="loc-checked">
-                <span className="num">
-                  Checked {fmtTime(l.checkedAt)}, {REASON_TEXT[l.reason] ?? l.reason}
-                </span>
-                <button
-                  type="button"
-                  className="text-action"
-                  onClick={() => onCheck(l.device)}
-                  disabled={checking.has(l.device)}
-                  aria-label={`Check ${l.device}'s location now`}
-                >
-                  {checking.has(l.device) ? "Checking…" : "Check now"}
-                </button>
-              </span>
-            </li>
-          ))}
-          {!locations.length && <li className="empty-row">No device has been located yet.</li>}
-        </ul>
+              </li>
+            ))}
+            {!gateways.length && <li className="empty-row">No gateway has been located yet.</li>}
+          </ul>
+        </div>
       </div>
     </section>
   );
