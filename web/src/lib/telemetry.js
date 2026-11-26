@@ -1,0 +1,159 @@
+// Turns the backend's raw heartbeat log into what the overview shows.
+// Every figure on screen is derived here from the rows, never typed separately.
+
+export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic.py)
+export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
+export const WINDOW_S = 300; // chart window: last 5 minutes
+
+/** "device-548bf98489-wl9lc" -> "wl9lc": the part that differs between pods. */
+export function shortId(id) {
+  const parts = String(id).split("-");
+  return parts[parts.length - 1] || id;
+}
+
+/** Raw log rows -> [{ device, t, score }] sorted by time. Malformed payloads are skipped. */
+export function parseLogs(raw) {
+  const out = [];
+  for (const row of raw ?? []) {
+    let score = NaN;
+    try {
+      score = Number(JSON.parse(row.payload).score);
+    } catch {
+      /* not a heartbeat payload */
+    }
+    if (Number.isFinite(score) && Number.isFinite(row.timestamp)) {
+      out.push({ device: row.device, t: row.timestamp, score });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// Last reading at or before time t (rows sorted by time).
+function readingAt(rows, t) {
+  let found = null;
+  for (const r of rows) {
+    if (r.t <= t) found = r;
+    else break;
+  }
+  return found;
+}
+
+export function summarize(readings, now) {
+  const byDevice = new Map();
+  for (const r of readings) {
+    if (!byDevice.has(r.device)) byDevice.set(r.device, []);
+    byDevice.get(r.device).push(r);
+  }
+
+  const devices = [...byDevice].map(([id, rows]) => {
+    const last = rows[rows.length - 1];
+    const ref = readingAt(rows, last.t - 60);
+    const age = Math.max(0, now - last.t);
+    return {
+      id,
+      short: shortId(id),
+      rows,
+      score: last.score,
+      lastSeen: last.t,
+      age,
+      change: ref ? last.score - ref.score : null, // vs 1 min before its last reading
+      silent: age > SILENT_AFTER_S,
+    };
+  });
+
+  // Reporting first, highest risk first; silent devices after, most recent first.
+  devices.sort((a, b) =>
+    a.silent !== b.silent ? (a.silent ? 1 : -1) : a.silent ? b.lastSeen - a.lastSeen : b.score - a.score
+  );
+
+  const live = devices.filter((d) => !d.silent);
+  const highest = live[0] ?? null;
+  const mean = live.length ? live.reduce((s, d) => s + d.score, 0) / live.length : null;
+  const lastMinute = readings.filter((r) => r.t > now - 60).length;
+  const above = live.filter((d) => d.score >= ALERT_SCORE);
+
+  console.assert(
+    live.length + devices.filter((d) => d.silent).length === devices.length,
+    "device counts do not add up"
+  );
+
+  return { devices, live, highest, mean, lastMinute, above };
+}
+
+/** Round, even axis steps with the top tick above the maximum. */
+export function niceScale(max, ticks = 4) {
+  const raw = Math.max(1, max) / ticks;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  let top = Math.ceil(max / step) * step;
+  if (top <= max) top += step;
+  const values = [];
+  for (let v = 0; v <= top + 1e-9; v += step) values.push(v);
+  return { top, values };
+}
+
+export const fmtTime = (t) =>
+  new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+export const fmtClock = (t) =>
+  new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+export function fmtAge(s) {
+  if (s < 60) return `${Math.round(s)} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} m ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m`;
+}
+
+export function fmtSpan(s) {
+  s = Math.round(s);
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return s % 60 ? `${Math.floor(s / 60)} m ${s % 60} s` : `${s / 60} m`;
+  const m = Math.floor((s % 3600) / 60);
+  return m ? `${Math.floor(s / 3600)} h ${m} m` : `${Math.floor(s / 3600)} h`;
+}
+
+/** Words for a title: "5 minutes", "45 seconds", "1 hour 20 minutes". */
+export function fmtSpanWords(s) {
+  s = Math.round(s);
+  const unit = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (s < 60) return unit(s, "second");
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    return s % 60 >= 5 ? `${unit(m, "minute")} ${unit(s % 60, "second")}` : unit(m, "minute");
+  }
+  const m = Math.floor((s % 3600) / 60);
+  return m ? `${unit(Math.floor(s / 3600), "hour")} ${unit(m, "minute")}` : unit(Math.floor(s / 3600), "hour");
+}
+
+const TICK_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600];
+
+/** Time-axis labels on one round step, at most maxLabels of them. */
+export function timeTicks(start, end, maxLabels) {
+  const span = end - start;
+  const step = TICK_STEPS.find((s) => span / s <= maxLabels) ?? TICK_STEPS.at(-1);
+  const ticks = [];
+  for (let t = Math.ceil(start / step) * step; t <= end; t += step) ticks.push(t);
+  return { step, ticks };
+}
+
+/** Rows inside [start, end] plus one either side, so lines run to the plot's edges. */
+export function sliceRows(rows, start, end) {
+  let i = rows.findIndex((r) => r.t >= start);
+  if (i === -1) return rows.length ? [rows.at(-1)] : [];
+  let j = rows.findIndex((r) => r.t > end);
+  if (j === -1) j = rows.length;
+  return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
+}
+
+/** The reading nearest to t, if one lies within tolerance seconds. */
+export function readingNear(rows, t, tolerance) {
+  let best = null;
+  for (const r of rows) {
+    const d = Math.abs(r.t - t);
+    if (d <= tolerance && (!best || d < Math.abs(best.t - t))) best = r;
+    if (r.t > t + tolerance) break;
+  }
+  return best;
+}
+
+export const fmtChange =(c) => (c === null ? null : c === 0 ? "0" : `${c > 0 ? "+" : "−"}${Math.abs(c)}`);

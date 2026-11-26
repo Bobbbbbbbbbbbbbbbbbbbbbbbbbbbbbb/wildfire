@@ -1,1 +1,828 @@
 @import "tailwindcss";
+
+/*
+  Wildfire IoT — "data terminal" app style on a deep-blue ground.
+  Colour budget: the ember hue is data only (the selected series, the mark);
+  the blue accent is only ever a 1px selection line. Everything else is ink and two greys.
+*/
+:root {
+  --ground: #0a1222;
+  --surface: #070d1a; /* cards sit darker than the ground */
+  --raised: #111b31;
+  --active: #142039;
+  --border: #16223b;
+  --rule: #121c32;
+  --control: #2a3a5c;
+
+  --text: #e8edf6;
+  --muted: #a3afc5; /* secondary */
+  --faint: #8492ab; /* meta, ticks */
+
+  --accent: #5b9bff; /* selection line only */
+  --data: #ff8f45; /* the one data hue: ember */
+  --other: #34446a; /* non-selected series */
+
+  --positive: #3fc07a;
+  --negative: #ff6b7d;
+  --pill-negative-bg: #2c1622;
+  --pill-negative-ink: #ff8b98;
+  --pill-neutral-bg: #142039;
+  --pill-neutral-ink: #a3afc5;
+
+  --grid: #18243d;
+
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --gap: 16px;
+  --card-pad: 20px;
+  --pad: 32px;
+  --rail: 56px;
+
+  --font: "Public Sans", Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num,
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.num {
+  text-align: right;
+}
+.muted {
+  color: var(--muted);
+}
+.strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.dash {
+  color: var(--faint);
+}
+
+/* ---------- Shell: icon rail + canvas ---------- */
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-right: 1px solid var(--border);
+}
+.rail-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
+}
+.rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--rail);
+  height: 40px;
+  color: var(--faint);
+  transition: color 150ms ease;
+}
+.rail-item[aria-current="page"] {
+  color: var(--text);
+}
+/* The style's one move: selection is a 1px accent line on the nearest edge. */
+.rail-item[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: var(--accent);
+}
+
+.canvas {
+  padding: 28px var(--pad) 48px;
+  min-width: 0;
+}
+
+/* ---------- Title row ---------- */
+.title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.scope {
+  color: var(--faint);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+h1 {
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.finding {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 68ch;
+}
+.title-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+}
+.stamp {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+.stamp-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--pill-negative-ink);
+}
+
+/* ---------- Controls ---------- */
+.button {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    transform 140ms var(--ease-out),
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.button:active {
+  transform: scale(0.97);
+}
+.text-action {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--control);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    border-color: #3d5080;
+    background: var(--raised);
+  }
+  .text-action:hover {
+    text-decoration-color: var(--text);
+  }
+  .rail-item:hover {
+    color: var(--text);
+  }
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- Grid ----------
+   1440 wide: 1440 − 56 rail − 2×32 pad = 1320 canvas.
+   Columns: (1320 − 16 gap − 400) = 904 main + 400 side = 1320. */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: var(--gap);
+  align-items: stretch;
+}
+/* The device list keeps its rows at the top; only its footer action sits at the foot. */
+.devices {
+  display: flex;
+  flex-direction: column;
+}
+.devices .text-action {
+  margin-top: auto;
+  padding-top: 12px;
+  align-self: flex-start;
+}
+.kpis {
+  grid-column: 1 / -1;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--card-pad);
+  min-width: 0;
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.panel-head h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.panel-meta {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+/* ---------- KPIs: one container split by 1px dividers ---------- */
+.kpis {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  padding: 0;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px var(--card-pad);
+  min-width: 0;
+}
+.kpi + .kpi {
+  border-left: 1px solid var(--border);
+}
+.kpi-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.kpi-value {
+  text-align: left;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 400;
+}
+.kpi-lead .kpi-value {
+  font-size: 30px;
+  line-height: 36px;
+  color: var(--data);
+}
+.kpi-sub {
+  color: var(--faint);
+  font-size: 12px;
+}
+.unit {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+/* ---------- Chart ---------- */
+.chart-panel {
+  padding-bottom: 12px;
+}
+.chart {
+  position: relative;
+  width: 100%;
+  min-height: 208px;
+}
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+.chart-grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+.chart-base {
+  stroke: #26365a;
+  stroke-width: 1;
+}
+.chart-tick {
+  fill: var(--faint);
+  font-size: 11px;
+}
+.chart-ref {
+  stroke: var(--negative);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.7;
+}
+.chart-ref-label {
+  fill: var(--pill-negative-ink);
+  font-size: 11px;
+}
+.chart-line-other {
+  fill: none;
+  stroke: var(--other);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.chart-line-selected {
+  fill: none;
+  stroke: var(--data);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart-dot {
+  fill: var(--data);
+}
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.legend {
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+}
+.swatch-selected {
+  background: var(--data);
+}
+.swatch-other {
+  background: var(--other);
+  height: 1.5px;
+}
+.swatch-ref {
+  height: 0;
+  border-top: 1px dashed var(--negative);
+}
+
+/* ---------- Tables ---------- */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  height: 32px;
+}
+.table th.num {
+  text-align: right;
+}
+.table td {
+  height: 40px;
+  border-top: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.table td + td,
+.table th + th {
+  padding-left: 16px;
+}
+.empty-row {
+  color: var(--muted);
+  white-space: normal;
+}
+
+.row-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.row-select .id {
+  position: relative;
+  padding-bottom: 2px;
+}
+/* Selection = the same 1px accent line, exactly as wide as the label. */
+.is-selected .row-select .id::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1px;
+  background: var(--accent);
+}
+.is-silent td,
+.is-silent .row-select {
+  color: var(--faint);
+}
+.is-silent .strong {
+  color: var(--faint);
+}
+@media (hover: hover) and (pointer: fine) {
+  .devices tbody tr:not(.is-silent):hover td {
+    background: var(--raised);
+  }
+}
+
+.pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pill-negative {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+.pill-neutral {
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.devices .text-action {
+  font-size: 12px;
+}
+
+/* Heartbeat arrivals are animated in HeartbeatLog.jsx (FLIP); the clip hides the row sliding out. */
+.log-clip {
+  overflow: hidden;
+}
+.log-row {
+  will-change: transform;
+}
+
+/* ---------- Chart hover ---------- */
+.crosshair-line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.crosshair-dot {
+  fill: var(--muted);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.crosshair-dot.is-selected {
+  fill: var(--data);
+}
+.chart svg {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+/* Floats over the chart, so it may carry a shadow. Follows the pointer: no animation. */
+.chart-tip {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  padding: 8px 10px;
+  background: var(--raised);
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(2, 6, 16, 0.45);
+  font-size: 12px;
+}
+.chart-tip-time {
+  text-align: left;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.chart-tip-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  color: var(--muted);
+}
+.chart-tip-row .strong {
+  color: var(--text);
+}
+.chart-tip-swatch {
+  width: 10px;
+  height: 2px;
+  background: var(--other);
+}
+.chart-tip-row.is-selected {
+  color: var(--text);
+}
+.chart-tip-row.is-selected .chart-tip-swatch {
+  background: var(--data);
+}
+.chart-tip-empty {
+  color: var(--faint);
+}
+
+/* ---------- Time slice ---------- */
+.slice-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.slice {
+  position: relative;
+  height: 48px;
+  margin-left: 36px; /* aligns with the main plot's left edge */
+  margin-right: 8px;
+  background: var(--ground);
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.slice-svg {
+  display: block;
+}
+.slice-line-other {
+  fill: none;
+  stroke: var(--other);
+  stroke-width: 1;
+}
+.slice-line-selected {
+  fill: none;
+  stroke: var(--data);
+  stroke-width: 1.25;
+  opacity: 0.9;
+}
+.slice-shade {
+  fill: var(--surface);
+  opacity: 0.72;
+}
+.slice-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  cursor: grab;
+  /* The style's move: the selection is a 1px accent line, on the window's top edge. */
+  box-shadow: inset 0 1px 0 var(--accent);
+}
+.slice[data-dragging="pan"] .slice-window {
+  cursor: grabbing;
+}
+.slice-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  outline: none;
+}
+.slice-grip {
+  width: 6px;
+  height: 26px;
+  border-radius: 3px;
+  background: #c9d3e6;
+  box-shadow: 0 0 0 2px var(--surface);
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 150ms ease;
+}
+.slice-handle:focus-visible .slice-grip {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.slice-handle:active .slice-grip,
+.slice[data-dragging="start"] .slice-handle:nth-of-type(2) .slice-grip,
+.slice[data-dragging="end"] .slice-handle:nth-of-type(3) .slice-grip {
+  transform: scaleY(1.15);
+  background: #ffffff;
+}
+@media (hover: hover) and (pointer: fine) {
+  .slice-handle:hover .slice-grip {
+    background: #ffffff;
+  }
+}
+.slice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 10px 8px 0 36px;
+}
+.slice-range {
+  text-align: left;
+  color: var(--faint);
+  font-size: 12px;
+}
+.slice-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.slice-actions .text-action {
+  font-size: 12px;
+}
+.button-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lock {
+  color: var(--muted);
+}
+.lock[aria-pressed="true"] {
+  color: var(--text);
+}
+.lock-label {
+  position: relative;
+}
+/* Locked = selected: the same 1px accent line, as wide as the label. */
+.lock-label::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 200ms var(--ease-out);
+}
+.lock[aria-pressed="true"] .lock-label::after {
+  transform: scaleX(1);
+}
+.lock-shackle {
+  transition: d 200ms var(--ease-out);
+}
+
+/* ---------- Feed key-values ---------- */
+.kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  height: 32px;
+  align-items: center;
+  border-top: 1px solid var(--rule);
+}
+.kv dt {
+  color: var(--muted);
+}
+.kv dd {
+  color: var(--text);
+}
+
+/* ---------- Loading ---------- */
+.skeleton .bar {
+  display: block;
+  background: var(--raised);
+  border-radius: 3px;
+}
+
+/* ---------- Tablet & phone ---------- */
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+  .kpi:nth-child(3) {
+    border-left: 0;
+  }
+  .kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --pad: 16px;
+    --card-pad: 16px;
+  }
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 48px auto;
+  }
+  .rail {
+    position: sticky;
+    z-index: 2;
+    height: 48px;
+    flex-direction: row;
+    padding: 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--ground);
+  }
+  .rail-mark {
+    margin: 0;
+  }
+  .rail-item {
+    width: 44px;
+    height: 48px;
+  }
+  .rail-item[aria-current="page"]::after {
+    right: 12px;
+    left: 12px;
+    top: auto;
+    bottom: -1px;
+    width: auto;
+    height: 1px;
+  }
+  .canvas {
+    padding-top: 20px;
+  }
+  .title-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  h1 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .title-actions {
+    justify-content: space-between;
+  }
+  .button {
+    height: 44px;
+  }
+  .panel-head {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .legend {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+  .kpi {
+    padding: 14px var(--card-pad);
+  }
+  .kpi-lead .kpi-value {
+    font-size: 26px;
+  }
+  .row-select {
+    min-height: 44px;
+  }
+  .slice-bar {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+  .slice {
+    margin-left: 0;
+  }
+  .button-sm {
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .slice-grip,
+  .lock-label::after,
+  .lock-shackle {
+    transition: none;
+  }
+  .button:active {
+    transform: none;
+  }
+}
