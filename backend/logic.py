@@ -1,5 +1,6 @@
 import os, time
 import paho.mqtt.client as mqtt
+import location
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
 MISSED_AFTER = float(os.environ.get("MISSED_AFTER", "15"))
@@ -10,6 +11,8 @@ logs = []
 def on_message(c, u, msg):
     _, dev, kind = msg.topic.split("/")
     if kind == "hb":
+        if dev not in last_seen:
+            location.locate_async(dev, "first-seen")
         last_seen[dev] = time.time()
 
         payload = msg.payload.decode()
@@ -41,3 +44,5 @@ def start():
             if dev not in missed and time.time() - t > MISSED_AFTER:
                 missed.add(dev)
                 print("MISSED", dev)
+                # Where the network last saw it: this places the outage.
+                location.locate_async(dev, "silent")
