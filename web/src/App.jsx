@@ -1,41 +1,416 @@
+import { useEffect, useMemo, useState } from "react";
+import HeartbeatLog from "./components/HeartbeatLog";
+import RiskChart from "./components/RiskChart";
+import TimeSlice, { MIN_SPAN } from "./components/TimeSlice";
+import {
+  ALERT_SCORE,
+  SILENT_AFTER_S,
+  WINDOW_S,
+  fmtAge,
+  fmtChange,
+  fmtSpan,
+  fmtSpanWords,
+  fmtTime,
+  parseLogs,
+  summarize,
+} from "./lib/telemetry";
 
-import { useState, useEffect } from "react";
+const POLL_MS = 1000;
+const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
-export default function App() {
-  const [lines, setLines] = useState([]);
+/**
+ * The chart's time slice. Unlocked ("follow"), it is stored as seconds before now, so it
+ * slides along with the live data. Locked ("fixed"), it is stored as clock times and stays put.
+ */
+function useSlice(now, from) {
+  const [slice, setSlice] = useState(DEFAULT_SLICE);
+  const locked = slice.mode === "fixed";
+
+  let start = locked ? slice.start : now - slice.startAgo;
+  let end = locked ? slice.end : now - slice.endAgo;
+  end = Math.min(end, now);
+  start = Math.max(start, from);
+  if (end - start < MIN_SPAN) start = Math.max(from, end - MIN_SPAN);
+  if (end - start < MIN_SPAN) end = Math.min(now, start + MIN_SPAN);
+
+  const setRange = (s, e) =>
+    setSlice((prev) =>
+      prev.mode === "fixed" ? { mode: "fixed", start: s, end: e } : { mode: "follow", startAgo: now - s, endAgo: now - e }
+    );
+  const toggleLock = () =>
+    setSlice(locked ? { mode: "follow", startAgo: now - start, endAgo: now - end } : { mode: "fixed", start, end });
+  const reset = () => setSlice(DEFAULT_SLICE);
+
+  const isDefault = !locked && slice.endAgo < 1.5 && Math.abs(slice.startAgo - WINDOW_S) < 1.5;
+  const following = !locked && slice.endAgo < 1.5;
+  return { start, end, locked, setRange, toggleLock, reset, isDefault, following };
+}
+
+function LockIcon({ locked }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path
+        className="lock-shackle"
+        d={locked ? "M8 11V8a4 4 0 0 1 8 0v3" : "M8 11V8a4 4 0 0 1 7.6-1.7"}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function useHeartbeats(paused) {
+  const [raw, setRaw] = useState(null); // null = first load still pending
   const [error, setError] = useState(false);
+  const [lastGood, setLastGood] = useState(null);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const load = () => {
+    if (paused) return;
+    let alive = true;
+    const load = () =>
       fetch("/api/logs")
         .then((r) => {
-          if (!r.ok) throw new Error("Failed to fetch logs");
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
         })
         .then((data) => {
-          setLines(data);
+          if (!alive) return;
+          const t = Date.now() / 1000;
+          setRaw(data);
           setError(false);
+          setLastGood(t);
+          setNow(t);
         })
-        .catch(() => setError(true));
-    };
-
+        .catch(() => {
+          if (!alive) return;
+          setError(true);
+          setNow(Date.now() / 1000);
+        });
     load();
-    const t = setInterval(load, 1000);
+    const id = setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [paused, attempt]);
 
-    return () => clearInterval(t);
-  }, []);
+  return { raw, error, lastGood, now, retry: () => setAttempt((n) => n + 1) };
+}
+
+function Mark() {
+  // A flame drawn as one stroke: the product's mark.
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 2.5c.6 3.2 4.8 5.6 4.8 10.4A4.8 4.8 0 0 1 12 17.7a4.8 4.8 0 0 1-4.8-4.8c0-2 1-3.4 2.1-4.6.2 1.7.9 2.8 2 3.3-.5-3.5.1-6.4.7-9.1Z"
+        fill="none"
+        stroke="var(--data)"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path d="M8 21.5h8" stroke="var(--data)" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Rail() {
+  return (
+    <nav className="rail" aria-label="Main">
+      <a className="rail-mark" href="/" aria-label="Wildfire IoT home" title="Wildfire IoT">
+        <Mark />
+      </a>
+      <a className="rail-item" href="/" aria-current="page" aria-label="Sensor overview" title="Sensor overview">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M3 12h4l3-7 4 14 3-7h4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </a>
+    </nav>
+  );
+}
+
+function Finding({ summary }) {
+  const { live, highest, above, devices } = summary;
+  if (!devices.length) return "Waiting for the first heartbeat from a device.";
+  if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
+  if (above.length) {
+    const d = above[0];
+    return `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
+      above.length > 1 ? `, with ${above.length - 1} more over it` : ""
+    }.`;
+  }
+  const change = fmtChange(highest.change);
+  return `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${
+    highest.score
+  }${change ? `, ${change} on 1 min before` : ""}.`;
+}
+
+function Kpis({ summary }) {
+  const { live, devices, highest, mean, lastMinute } = summary;
+  return (
+    <section className="panel kpis" aria-label="Key figures">
+      <div className="kpi kpi-lead">
+        <span className="kpi-label">Highest risk score</span>
+        <span className="kpi-value num">{highest ? highest.score : <span className="dash">—</span>}</span>
+        <span className="kpi-sub">
+          {highest ? (
+            <>
+              <span className="mono">{highest.short}</span> · {fmtChange(highest.change) ?? "—"} on 1 min before
+            </>
+          ) : (
+            "No device reporting"
+          )}
+        </span>
+      </div>
+      <div className="kpi">
+        <span className="kpi-label">Devices reporting</span>
+        <span className="kpi-value num">
+          {live.length}
+          <span className="unit"> / {devices.length}</span>
+        </span>
+        <span className="kpi-sub">Silent after {SILENT_AFTER_S} s without a heartbeat</span>
+      </div>
+      <div className="kpi">
+        <span className="kpi-label">Mean score, reporting devices</span>
+        <span className="kpi-value num">{mean === null ? <span className="dash">—</span> : mean.toFixed(1)}</span>
+        <span className="kpi-sub">Alert level {ALERT_SCORE}</span>
+      </div>
+      <div className="kpi">
+        <span className="kpi-label">Heartbeats, last minute</span>
+        <span className="kpi-value num">{lastMinute}</span>
+        <span className="kpi-sub">One per device every 5 s</span>
+      </div>
+    </section>
+  );
+}
+
+function DeviceList({ summary, selectedId, onSelect }) {
+  const [showSilent, setShowSilent] = useState(false);
+  const live = summary.devices.filter((d) => !d.silent);
+  const silent = summary.devices.filter((d) => d.silent);
+  const rows = showSilent ? summary.devices : live;
 
   return (
-  <div>
-    <h3>Backend logs</h3>
-    {lines
-      .slice()
-      .reverse()
-      .map((l, i) => (
-        <div key={{i}}>
-          {l.payload} - {new Date(l.timestamp * 1000).toLocaleTimeString()}
-        </div>
-      ))}
-  </div>
+    <section className="panel devices" aria-labelledby="devices-title">
+      <header className="panel-head">
+        <h2 id="devices-title">Devices</h2>
+        <span className="panel-meta num">{live.length} reporting</span>
+      </header>
+      <table className="table">
+        <thead>
+          <tr>
+            <th scope="col">Device</th>
+            <th scope="col" className="num">Score</th>
+            <th scope="col" className="num">1 min</th>
+            <th scope="col" className="num">Last seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr
+              key={d.id}
+              className={`${d.silent ? "is-silent" : ""} ${d.id === selectedId ? "is-selected" : ""}`}
+            >
+              <td>
+                <button
+                  type="button"
+                  className="row-select"
+                  onClick={() => onSelect(d.id)}
+                  aria-pressed={d.id === selectedId}
+                  title={d.id}
+                >
+                  <span className="mono id">{d.short}</span>
+                  {d.score >= ALERT_SCORE && !d.silent && <span className="pill pill-negative">Over alert</span>}
+                  {d.silent && <span className="pill pill-neutral">Silent</span>}
+                </button>
+              </td>
+              <td className="num strong">{d.score}</td>
+              <td className="num muted">{fmtChange(d.change) ?? "—"}</td>
+              <td className="num muted">{fmtAge(d.age)}</td>
+            </tr>
+          ))}
+          {!rows.length && (
+            <tr>
+              <td colSpan={4} className="empty-row">
+                No device is reporting right now.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {silent.length > 0 && (
+        <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
+          {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Feed() {
+  // Facts from device/device.py, backend/logic.py and wildfire.yaml.
+  const rows = [
+    ["Broker", "mosquitto:1883"],
+    ["Heartbeat topic", "devices/+/hb"],
+    ["Status topic", "devices/+/status"],
+    ["Heartbeat every", "5 s"],
+    ["Silent after", `${SILENT_AFTER_S} s`],
+    ["Backend endpoint", "GET /logs :8080"],
+    ["Dashboard polls every", `${POLL_MS / 1000} s`],
+  ];
+  return (
+    <section className="panel feed" aria-labelledby="feed-title">
+      <header className="panel-head">
+        <h2 id="feed-title">Feed</h2>
+      </header>
+      <dl className="kv">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd className="mono">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="skeleton" aria-busy="true" aria-label="Loading">
+      <div className="panel kpis">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="kpi">
+            <span className="bar" style={{ width: 120, height: 12 }} />
+            <span className="bar" style={{ width: 56, height: i ? 20 : 30 }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [paused, setPaused] = useState(false);
+  const [picked, setPicked] = useState(null);
+  const { raw, error, lastGood, now, retry } = useHeartbeats(paused);
+
+  const readings = useMemo(() => parseLogs(raw), [raw]);
+  const summary = useMemo(() => summarize(readings, now), [readings, now]);
+  const selectedId =
+    summary.devices.find((d) => d.id === picked && !d.silent)?.id ?? summary.highest?.id ?? null;
+  const selected = summary.devices.find((d) => d.id === selectedId);
+  const from = readings[0]?.t ?? now - WINDOW_S;
+  const slice = useSlice(now, from);
+  const sliceTitle = slice.following
+    ? `Risk score, last ${fmtSpanWords(slice.end - slice.start)}`
+    : `Risk score, ${fmtTime(slice.start)} – ${fmtTime(slice.end)}`;
+
+  return (
+    <div className="shell">
+      <Rail />
+      <main className="canvas">
+        <header className="title-row">
+          <div>
+            <p className="scope">Wildfire IoT · minikube</p>
+            <h1>Sensor overview</h1>
+            <p className="finding">{raw ? <Finding summary={summary} /> : "Connecting to the backend…"}</p>
+          </div>
+          <div className="title-actions">
+            {error ? (
+              <span className="stamp stamp-error" role="status">
+                Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+                <button type="button" className="text-action" onClick={retry}>
+                  Retry
+                </button>
+              </span>
+            ) : (
+              <span className="stamp num" role="status">
+                {paused ? "Paused" : "Live"}
+                {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+              </span>
+            )}
+            <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+              {paused ? "Resume" : "Pause"}
+            </button>
+          </div>
+        </header>
+
+        {raw === null && !error ? (
+          <Skeleton />
+        ) : (
+          <div className="grid">
+            <Kpis summary={summary} />
+
+            <section className="panel chart-panel" aria-labelledby="chart-title">
+              <header className="panel-head">
+                <h2 id="chart-title">
+                  {sliceTitle}
+                </h2>
+                <div className="legend" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="swatch swatch-selected" />
+                    <span className="mono">{selected?.short ?? "—"}</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-other" />
+                    Other devices
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-ref" />
+                    Alert level
+                  </span>
+                </div>
+              </header>
+              <RiskChart
+                devices={summary.devices}
+                selectedId={selectedId}
+                start={slice.start}
+                end={slice.end}
+                height={208}
+              />
+              <div className="slice-block">
+                <TimeSlice
+                  devices={summary.devices}
+                  selectedId={selectedId}
+                  from={from}
+                  to={now}
+                  start={slice.start}
+                  end={slice.end}
+                  onChange={slice.setRange}
+                />
+                <div className="slice-bar">
+                  <span className="slice-range num">
+                    {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
+                  </span>
+                  <div className="slice-actions">
+                    {!slice.isDefault && (
+                      <button type="button" className="text-action" onClick={slice.reset}>
+                        Back to last {fmtSpanWords(WINDOW_S)}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button-sm lock"
+                      aria-pressed={slice.locked}
+                      onClick={slice.toggleLock}
+                      title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
+                    >
+                      <LockIcon locked={slice.locked} />
+                      <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
+            <HeartbeatLog readings={readings} />
+            <Feed />
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
