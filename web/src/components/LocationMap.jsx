@@ -75,13 +75,12 @@ function AreaShape({ area, pathOptions }) {
  * The mesh. Each gateway (square) carries the SIM, so its network area, at its true
  * size, is drawn around it; sensors (dots) sit at their install positions with a line
  * to the gateway they relay through. The selected sensor and its gateway take the data
- * hue; a silent sensor is faded with a dashed link.
+ * hue (or a picked gateway on its own); a silent sensor is faded with a dashed link.
  */
-export default function LocationMap({ locations, selectedId, silentIds, onSelect }) {
+export default function LocationMap({ locations, selectedId, activeGateway, silentIds, onSelect }) {
   const gateways = useMemo(() => locations.filter((l) => l.kind === "gateway"), [locations]);
   const sensors = useMemo(() => locations.filter((l) => l.kind === "sensor" && l.position), [locations]);
   const gatewayAt = useMemo(() => Object.fromEntries(gateways.map((g) => [g.device, g.position])), [gateways]);
-  const activeGateway = sensors.find((s) => s.device === selectedId)?.gateway;
   const corners = useMemo(
     () => [
       ...gateways.flatMap((g) => (g.area ? areaCorners(g.area) : [ll(g.position)])),
@@ -165,8 +164,8 @@ export default function LocationMap({ locations, selectedId, silentIds, onSelect
             key={g.device}
             position={ll(g.position)}
             icon={g.device === activeGateway ? GATEWAY_ICON.active : GATEWAY_ICON.idle}
-            interactive={false}
             keyboard={false}
+            eventHandlers={{ click: () => onSelect(g.device) }}
           >
             <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
               {g.device}

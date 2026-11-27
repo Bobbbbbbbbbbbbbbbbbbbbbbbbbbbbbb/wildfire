@@ -40,11 +40,23 @@ function reasonText(g) {
   return g.reason;
 }
 
-export default function LocationPanel({ locations, error, selectedId, silentIds, onSelect, onCheck, checking }) {
+export default function LocationPanel({
+  locations,
+  error,
+  selectedId,
+  selectedGateway,
+  silentIds,
+  onSelect,
+  onCheck,
+  checking,
+}) {
   const source = locations.find((l) => l.kind === "gateway")?.source;
   const gateways = locations.filter((l) => l.kind === "gateway");
   const heard = new Set(locations.filter((l) => l.kind === "sensor").map((l) => l.device));
-  const selectedGateway = locations.find((l) => l.kind === "sensor" && l.device === selectedId)?.gateway;
+  // A picked gateway wins; otherwise the selected sensor's gateway is highlighted with it.
+  const selectedSensor = selectedGateway ? null : selectedId;
+  const activeGateway =
+    selectedGateway ?? locations.find((l) => l.kind === "sensor" && l.device === selectedId)?.gateway;
 
   return (
     <section className="panel locations" aria-labelledby="loc-title">
@@ -57,15 +69,26 @@ export default function LocationPanel({ locations, error, selectedId, silentIds,
         </span>
       </header>
       <div className="locations-body">
-        <LocationMap locations={locations} selectedId={selectedId} silentIds={silentIds} onSelect={onSelect} />
+        <LocationMap
+          locations={locations}
+          selectedId={selectedSensor}
+          activeGateway={activeGateway}
+          silentIds={silentIds}
+          onSelect={onSelect}
+        />
         <div className="loc-side">
           <p className="loc-note">
             Only gateways carry a SIM. Sensors relay to them over LoRa and keep the position recorded at install.
           </p>
           <ul className="loc-list">
             {gateways.map((g) => (
-              <li key={g.device} className={g.device === selectedGateway ? "is-selected" : ""}>
-                <div className="loc-row">
+              <li key={g.device} className={g.device === activeGateway ? "is-selected" : ""}>
+                <button
+                  type="button"
+                  className="loc-row"
+                  onClick={() => onSelect(g.device)}
+                  aria-pressed={g.device === selectedGateway}
+                >
                   <span className="loc-id">
                     <span className="mono id">{g.device}</span>
                     <span className="loc-site">{g.site ?? "—"}</span>
@@ -73,7 +96,7 @@ export default function LocationPanel({ locations, error, selectedId, silentIds,
                   <span className="loc-detail">
                     <Detail g={g} />
                   </span>
-                </div>
+                </button>
                 <span className="loc-checked">
                   <span className="num">
                     Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
@@ -96,9 +119,9 @@ export default function LocationPanel({ locations, error, selectedId, silentIds,
                       <button
                         key={d}
                         type="button"
-                        className={`sensor-chip mono ${silent ? "is-silent" : ""} ${d === selectedId ? "is-selected" : ""}`}
+                        className={`sensor-chip mono ${silent ? "is-silent" : ""} ${d === selectedSensor ? "is-selected" : ""}`}
                         onClick={() => onSelect(d)}
-                        aria-pressed={d === selectedId}
+                        aria-pressed={d === selectedSensor}
                         disabled={!heard.has(d)}
                         title={state ? `${d}, ${state}` : d}
                       >

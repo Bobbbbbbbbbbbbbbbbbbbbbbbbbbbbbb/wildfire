@@ -303,6 +303,9 @@ export default function App() {
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
+  // Gateways send no readings, so picking one only selects it in the location panel;
+  // the chart and device list keep their sensor.
+  const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
@@ -414,6 +417,7 @@ export default function App() {
               locations={locations}
               error={locError}
               selectedId={selectedId}
+              selectedGateway={pickedGateway}
               silentIds={silentIds}
               onSelect={setPicked}
               onCheck={checkLocation}
