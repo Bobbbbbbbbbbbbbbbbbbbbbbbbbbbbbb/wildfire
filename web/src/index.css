@@ -695,6 +695,200 @@ h1 {
   transition: d 200ms var(--ease-out);
 }
 
+/* ---------- Network location ---------- */
+.locations {
+  grid-column: 1 / -1;
+}
+.locations-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 383px; /* list lines up with the side column above */
+  gap: var(--gap);
+}
+.map {
+  min-width: 0;
+  display: flex;
+}
+/* The map runs the full height of the device list beside it. */
+.map-canvas {
+  flex: 1;
+  min-height: 360px;
+  border-radius: 4px;
+  background: var(--ground);
+}
+.map .leaflet-container {
+  font-family: var(--font);
+  background: var(--ground);
+}
+/* Light OSM tiles turned into a dark, blue-leaning map. */
+.map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(185deg) brightness(0.85) contrast(0.9) saturate(0.5);
+}
+.map .leaflet-control-attribution {
+  background: rgba(7, 13, 26, 0.8);
+  color: var(--faint);
+  font-size: 10px;
+}
+.map .leaflet-control-attribution a {
+  color: var(--muted);
+}
+.map .leaflet-bar a {
+  background: var(--raised);
+  color: var(--text);
+  border-color: var(--border);
+}
+.map .leaflet-tooltip.map-label {
+  background: var(--raised);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  box-shadow: none;
+}
+.map .leaflet-tooltip.map-label::before {
+  display: none;
+}
+/* Gateways are squares so they read apart from sensor dots at any zoom. */
+.map .gw-icon {
+  background: var(--text);
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+}
+.map .gw-icon.is-active {
+  background: var(--data);
+}
+.map .leaflet-tooltip.map-label-gw {
+  color: var(--muted);
+}
+
+.loc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.loc-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.loc-sensors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sensor-chip {
+  position: relative;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+.sensor-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.sensor-chip.is-selected {
+  border-color: var(--accent);
+}
+.sensor-chip.is-silent {
+  color: var(--faint);
+  border-style: dashed;
+}
+.sensor-chip:disabled {
+  color: var(--faint);
+  background: none;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sensor-chip:hover:not(:disabled):not(.is-selected) {
+    border-color: var(--control);
+  }
+}
+
+.loc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.loc-list li {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+}
+.loc-list li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.loc-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.loc-id,
+.loc-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.loc-detail {
+  align-items: flex-end;
+  text-align: right;
+}
+.loc-id .id {
+  align-self: flex-start;
+  position: relative;
+}
+.loc-list li.is-selected .loc-id .id::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--accent);
+}
+.loc-site,
+.loc-sub,
+.loc-checked {
+  color: var(--faint);
+  font-size: 12px;
+}
+.loc-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.loc-checked {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 2px;
+  text-align: left;
+}
+.loc-checked .text-action {
+  font-size: 12px;
+}
+.loc-checked .text-action:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
 /* ---------- Feed key-values ---------- */
 .kv > div {
   display: flex;
@@ -725,6 +919,12 @@ h1 {
   }
   .kpis {
     grid-template-columns: 1fr 1fr;
+  }
+  .locations-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .map-canvas {
+    height: 300px;
   }
   .kpi:nth-child(3) {
     border-left: 0;
@@ -817,6 +1017,7 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
   .button,
+  .sensor-chip,
   .slice-grip,
   .lock-label::after,
   .lock-shackle {

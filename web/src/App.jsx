@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import HeartbeatLog from "./components/HeartbeatLog";
+import LocationPanel from "./components/LocationPanel";
+import useLocations from "./components/useLocations";
 import RiskChart from "./components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "./components/TimeSlice";
 import {
@@ -299,8 +301,13 @@ export default function App() {
   const readings = useMemo(() => parseLogs(raw), [raw]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
   const selectedId =
-    summary.devices.find((d) => d.id === picked && !d.silent)?.id ?? summary.highest?.id ?? null;
+    summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
+  // Gateways send no readings, so picking one only selects it in the location panel;
+  // the chart and device list keep their sensor.
+  const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
+  const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -406,6 +413,16 @@ export default function App() {
             </section>
 
             <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
+            <LocationPanel
+              locations={locations}
+              error={locError}
+              selectedId={selectedId}
+              selectedGateway={pickedGateway}
+              silentIds={silentIds}
+              onSelect={setPicked}
+              onCheck={checkLocation}
+              checking={checking}
+            />
             <HeartbeatLog readings={readings} />
             <Feed />
           </div>

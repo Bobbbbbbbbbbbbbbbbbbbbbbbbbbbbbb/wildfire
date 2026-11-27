@@ -5,8 +5,12 @@ export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic
 export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
 export const WINDOW_S = 300; // chart window: last 5 minutes
 
-/** "device-548bf98489-wl9lc" -> "wl9lc": the part that differs between pods. */
+/**
+ * "device-548bf98489-wl9lc" -> "wl9lc": the part that differs between pods.
+ * Stable StatefulSet names ("device-2") are already short and stay whole.
+ */
 export function shortId(id) {
+  if (/^[a-z]+-\d+$/.test(String(id))) return String(id);
   const parts = String(id).split("-");
   return parts[parts.length - 1] || id;
 }
