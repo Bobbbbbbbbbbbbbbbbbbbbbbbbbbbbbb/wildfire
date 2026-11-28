@@ -108,6 +108,6 @@ kind: Service
 metadata:
   name: web
 spec:
-  type: NodePort
+  type: LoadBalancer
   selector: { app: web }
   ports: [{ port: 80 }]
