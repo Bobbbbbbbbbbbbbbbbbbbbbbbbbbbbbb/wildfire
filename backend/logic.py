@@ -2,6 +2,7 @@ import os, time
 import uuid
 import requests
 import paho.mqtt.client as mqtt
+import location
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
 MISSED_AFTER = float(os.environ.get("MISSED_AFTER", "15"))
@@ -40,7 +41,6 @@ outages = {}
 
 # Periodically check telstra's network availability API to check for any outages
 def check_telstra_api():
-
     # Please set the env value with your API token in wildfire.yaml first
     token = os.environ.get("TELSTRA_API_TOKEN")
     if not token:
@@ -84,6 +84,8 @@ def check_telstra_api():
     return results
 
 def telstra_check_loop():
+    global outages
+
     while True:
         try:
             outages = check_telstra_api()
@@ -94,6 +96,8 @@ def telstra_check_loop():
 def on_message(c, u, msg):
     _, dev, kind = msg.topic.split("/")
     if kind == "hb":
+        if dev not in last_seen:
+            location.locate_async(dev, "first-seen")
         last_seen[dev] = time.time()
 
         payload = msg.payload.decode()
@@ -125,3 +129,5 @@ def start():
             if dev not in missed and time.time() - t > MISSED_AFTER:
                 missed.add(dev)
                 print("MISSED", dev)
+                # Where the network last saw it: this places the outage.
+                location.locate_async(dev, "silent")

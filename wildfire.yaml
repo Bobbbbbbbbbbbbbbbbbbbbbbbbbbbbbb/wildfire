@@ -58,15 +58,27 @@ spec:
             - containerPort: 8080
           env:
             - { name: BROKER_HOST, value: mosquitto }
-            - { name: TELSTRA_CHECK_INTERVAL, value: "3600" }
-            - { name: TELSTRA_API_TOKEN, value: "xZYblA0mqbQS94lxRWhoFYo6ux7K" }
+            - { name: TELSTRA_CHECK_INTERVAL, value: "30" }
+            - { name: TELSTRA_API_TOKEN, value: "OtNL6xKfFSaszaxaKcwKqjeIqlFt" }
 ---
-apiVersion: apps/v1
-kind: Deployment
+# A StatefulSet gives each detector a stable name (device-0, device-1, ...),
+# which backend/location.py maps to that detector's SIM.
+apiVersion: v1
+kind: Service
 metadata:
   name: device
 spec:
-  replicas: 3
+  clusterIP: None
+  selector: { app: device }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: device
+spec:
+  serviceName: device
+  podManagementPolicy: Parallel
+  replicas: 8
   selector:
     matchLabels: { app: device }
   template:
@@ -111,6 +123,6 @@ kind: Service
 metadata:
   name: web
 spec:
-  type: NodePort
+  type: LoadBalancer
   selector: { app: web }
   ports: [{ port: 80 }]
