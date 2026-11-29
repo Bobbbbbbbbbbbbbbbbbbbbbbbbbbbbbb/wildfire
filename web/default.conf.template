@@ -1,0 +1,43 @@
+# Rendered by the nginx image at startup (envsubst on /etc/nginx/templates): only
+# ${NGINX_LOCAL_RESOLVERS} is replaced, from the pod's /etc/resolv.conf, because the
+# Dockerfile sets NGINX_ENTRYPOINT_LOCAL_RESOLVERS.
+
+# Outside feeds are cached for a minute, so every open dashboard shares one request.
+proxy_cache_path /var/cache/nginx/feeds levels=1:2 keys_zone=feeds:1m max_size=50m inactive=30m use_temp_path=off;
+
+server {
+  listen 80;
+
+  # Outside hosts are looked up per request rather than at startup, so nginx still starts
+  # without DNS or internet access, and only the feeds fail.
+  resolver ${NGINX_LOCAL_RESOLVERS} valid=60s ipv6=off;
+  resolver_timeout 5s;
+
+  location / {
+    root /usr/share/nginx/html;
+    index index.html;
+    try_files $uri $uri/ /index.html;
+  }
+
+  location /api/ {
+    proxy_pass http://backend:8080/;
+  }
+
+  # Outside data for the Alerts tab, read by the browser from here: VicEmergency's CDN
+  # doesn't send CORS headers reliably. Nothing about the viewer is passed on.
+  location = /feeds/vicemergency {
+    set $feed_host emergency.vic.gov.au;
+    proxy_pass https://$feed_host/public/osom-geojson.json;
+    proxy_set_header Host $feed_host;
+    proxy_ssl_name $feed_host;
+    include /etc/nginx/conf.d/feed-proxy.inc;
+  }
+
+  location = /feeds/hotspots {
+    set $feed_host hotspots.dea.ga.gov.au;
+    proxy_pass https://$feed_host/geoserver/public/wfs$is_args$args;
+    proxy_set_header Host $feed_host;
+    proxy_ssl_name $feed_host;
+    include /etc/nginx/conf.d/feed-proxy.inc;
+  }
+}
