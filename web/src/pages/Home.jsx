@@ -7,6 +7,7 @@ import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import useHeartbeats from "../components/useHeartbeats";
 import useLocations from "../components/useLocations";
 import { createClock } from "../lib/clock";
+import { darkGateways, meshFrom } from "../lib/mesh";
 import {
   ALERT_SCORE,
   SILENT_AFTER_S,
@@ -62,23 +63,45 @@ function LockIcon({ locked }) {
   );
 }
 
-function Finding({ summary, stalled }) {
-  const { live, highest, above, devices } = summary;
+const sensorsPhrase = (n) => (n === 2 ? "both sensors" : `all ${n} sensors`);
+
+/** One or two sentences: what's over the alert level, what has gone quiet, and the rest. */
+function Finding({ summary, stalled, dark }) {
+  const { live, silent, highest, above, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
   if (stalled) {
     return `No heartbeat from any device for ${fmtAge(stalled.age)}. The devices may be fine: the backend may have stopped receiving from the broker.`;
   }
-  if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
+  const sentences = [];
   if (above.length) {
     const d = above[0];
-    return `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
-      above.length > 1 ? `, with ${above.length - 1} more over it` : ""
-    }.`;
+    sentences.push(
+      `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
+        above.length > 1 ? `, with ${above.length - 1} more over it` : ""
+      }.`
+    );
   }
-  const change = fmtChange(highest.change);
-  return `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${
-    highest.score
-  }${change ? `, ${change} on 1 min before` : ""}.`;
+  if (silent.length) {
+    const including = dark.length
+      ? `, including ${dark.map((g) => `${sensorsPhrase(g.sensors.length)} behind ${g.gateway}`).join(" and ")}`
+      : "";
+    sentences.push(
+      silent.length === 1 && !dark.length
+        ? `${silent[0].short} is silent, last heard ${fmtAge(silent[0].age)} ago.`
+        : `${silent.length} devices are silent${including}.`
+    );
+  }
+  if (!above.length && highest) {
+    const change = fmtChange(highest.change);
+    sentences.push(
+      silent.length
+        ? `The other ${live.length} ${live.length === 1 ? "is" : "are"} below ${ALERT_SCORE}; highest is ${highest.short} at ${highest.score}.`
+        : `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${highest.score}${
+            change ? `, ${change} on 1 min before` : ""
+          }.`
+    );
+  }
+  return sentences.join(" ");
 }
 
 function Kpis({ summary }) {
@@ -121,16 +144,18 @@ function Kpis({ summary }) {
 }
 
 function DeviceList({ summary, selectedId, onSelect }) {
-  const [showSilent, setShowSilent] = useState(false);
-  const live = summary.devices.filter((d) => !d.silent);
-  const silent = summary.devices.filter((d) => d.silent);
+  // Silent devices stay in view: a sensor going dark can be the first sign of trouble.
+  const [showSilent, setShowSilent] = useState(true);
+  const { live, silent } = summary;
   const rows = showSilent ? summary.devices : live;
 
   return (
     <section className="panel devices" aria-labelledby="devices-title">
       <header className="panel-head">
         <h2 id="devices-title">Devices</h2>
-        <span className="panel-meta num">{live.length} reporting</span>
+        <span className="panel-meta num">
+          {live.length} reporting{silent.length ? ` · ${silent.length} silent` : ""}
+        </span>
       </header>
       <table className="table">
         <thead>
@@ -257,7 +282,9 @@ export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
   const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
 
+  const { gateways } = useMemo(() => meshFrom(locations), [locations]);
   const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
 
@@ -267,14 +294,20 @@ export default function Home() {
     !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
       ? { since: summary.newest, age: now - summary.newest }
       : null;
+  const isStalled = stalled !== null;
+  const dark = useMemo(
+    () => (isStalled ? [] : darkGateways(gateways, summary.devices)),
+    [isStalled, gateways, summary]
+  );
+  const darkIds = useMemo(() => new Set(dark.map((g) => g.gateway)), [dark]);
+
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-  const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
+  const silentIds = useMemo(() => new Set(summary.silent.map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -287,7 +320,9 @@ export default function Home() {
         <div>
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
-          <p className="finding">{allReadings ? <Finding summary={summary} stalled={stalled} /> : "Connecting to the backend…"}</p>
+          <p className="finding">
+            {allReadings ? <Finding summary={summary} stalled={stalled} dark={dark} /> : "Connecting to the backend…"}
+          </p>
         </div>
         <div className="title-actions">
           <Stamp
@@ -384,6 +419,8 @@ export default function Home() {
               selectedId={selectedId}
               selectedGateway={pickedGateway}
               silentIds={silentIds}
+              darkIds={darkIds}
+              stalled={Boolean(stalled)}
               onSelect={setPicked}
               onCheck={checkLocation}
               checking={checking}
