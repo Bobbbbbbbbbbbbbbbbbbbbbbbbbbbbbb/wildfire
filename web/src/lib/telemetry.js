@@ -209,6 +209,41 @@ export function sliceRows(rows, start, end) {
   return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
 }
 
+/**
+ * At most the lowest and highest reading per bucket (in time order), plus the first and
+ * last row, so a path over hours of history stays a few points per pixel.
+ */
+export function decimate(rows, start, end, buckets) {
+  buckets = Math.max(1, Math.floor(buckets));
+  if (rows.length <= Math.max(4, buckets * 2)) return rows;
+  const span = Math.max(1e-9, end - start);
+  const out = [rows[0]];
+  let bucket = null;
+  let lo = null;
+  let hi = null;
+  const flush = () => {
+    if (!lo) return;
+    if (lo === hi) out.push(lo);
+    else if (lo.t <= hi.t) out.push(lo, hi);
+    else out.push(hi, lo);
+  };
+  for (let i = 1; i < rows.length - 1; i++) {
+    const r = rows[i];
+    const k = Math.min(buckets - 1, Math.max(0, Math.floor(((r.t - start) / span) * buckets)));
+    if (k !== bucket) {
+      flush();
+      bucket = k;
+      lo = hi = r;
+    } else {
+      if (r.score < lo.score) lo = r;
+      if (r.score > hi.score) hi = r;
+    }
+  }
+  flush();
+  out.push(rows[rows.length - 1]);
+  return out;
+}
+
 /** The reading nearest to t, if one lies within tolerance seconds. */
 export function readingNear(rows, t, tolerance) {
   const i = lowerBound(rows, t);
