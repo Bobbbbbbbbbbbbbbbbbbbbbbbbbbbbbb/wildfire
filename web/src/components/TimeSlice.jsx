@@ -18,8 +18,10 @@ export default function TimeSlice({ devices, selectedId, from, to, start, end, o
 
   const span = Math.max(1, to - from);
   const x = (t) => ((t - from) / span) * width;
-  const all = devices.flatMap((d) => d.rows.map((r) => r.score));
-  const { top } = niceScale(Math.max(1, ...all), 2);
+  // A loop, not Math.max(...scores): the whole history can outgrow the engine's argument limit.
+  let peak = 1;
+  for (const d of devices) for (const r of d.rows) if (r.score > peak) peak = r.score;
+  const { top } = niceScale(peak, 2);
   const y = (v) => H - 3 - (v / top) * (H - 6);
   const path = (rows) => rows.map((r, i) => `${i ? "L" : "M"}${x(r.t).toFixed(1)},${y(r.score).toFixed(1)}`).join("");
 
