@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
+import useMeshes from "../components/useMeshes";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import {
-  ALERT_SCORE,
   SILENT_AFTER_S,
   WINDOW_S,
   fmtAge,
@@ -16,6 +17,7 @@ import {
   parseLogs,
   summarize,
 } from "../lib/telemetry";
+import { meshState } from "../lib/mesh";
 
 const POLL_MS = 1000;
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
@@ -102,27 +104,27 @@ function useHeartbeats(paused) {
 }
 
 function Finding({ summary }) {
-  const { live, highest, above, devices } = summary;
+  const { live, highest, alerts, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
   if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
-  if (above.length) {
-    const d = above[0];
-    return `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
-      above.length > 1 ? `, with ${above.length - 1} more over it` : ""
+  if (alerts.length) {
+    const d = alerts[0];
+    return `${d.short} raised a fire alert, air quality ${d.score}${
+      alerts.length > 1 ? `, with ${alerts.length - 1} more alerting` : ""
     }.`;
   }
   const change = fmtChange(highest.change);
-  return `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${
+  return `No fire alerts from the ${live.length} reporting devices. Worst air is ${highest.short} at ${
     highest.score
   }${change ? `, ${change} on 1 min before` : ""}.`;
 }
 
 function Kpis({ summary }) {
-  const { live, devices, highest, mean, lastMinute } = summary;
+  const { live, devices, highest, lastMinute, alerts } = summary;
   return (
     <section className="panel kpis" aria-label="Key figures">
       <div className="kpi kpi-lead">
-        <span className="kpi-label">Highest risk score</span>
+        <span className="kpi-label">Worst air quality</span>
         <span className="kpi-value num">{highest ? highest.score : <span className="dash">—</span>}</span>
         <span className="kpi-sub">
           {highest ? (
@@ -143,9 +145,9 @@ function Kpis({ summary }) {
         <span className="kpi-sub">Silent after {SILENT_AFTER_S} s without a heartbeat</span>
       </div>
       <div className="kpi">
-        <span className="kpi-label">Mean score, reporting devices</span>
-        <span className="kpi-value num">{mean === null ? <span className="dash">—</span> : mean.toFixed(1)}</span>
-        <span className="kpi-sub">Alert level {ALERT_SCORE}</span>
+        <span className="kpi-label">Fire alerts</span>
+        <span className="kpi-value num">{alerts.length}</span>
+        <span className="kpi-sub">Raised by each sensor's own smoke detection</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Heartbeats, last minute</span>
@@ -156,11 +158,60 @@ function Kpis({ summary }) {
   );
 }
 
-function DeviceList({ summary, selectedId, onSelect }) {
+function DeviceRow({ d, selectedId, onSelect }) {
+  return (
+    <tr className={`${d.silent ? "is-silent" : ""} ${d.id === selectedId ? "is-selected" : ""}`}>
+      <td>
+        <button
+          type="button"
+          className="row-select"
+          onClick={() => onSelect(d.id)}
+          aria-pressed={d.id === selectedId}
+          title={d.id}
+        >
+          <span className="mono id">{d.short}</span>
+          {d.fire && !d.silent && <span className="pill pill-negative">Fire alert</span>}
+          {d.silent && <span className="pill pill-neutral">Silent</span>}
+        </button>
+      </td>
+      <td className="num strong">{d.score}</td>
+      <td className="num muted">{fmtChange(d.change) ?? "—"}</td>
+      <td className="num muted">{fmtAge(d.age)}</td>
+    </tr>
+  );
+}
+
+// A mesh is one location (postcode): its sensors and the gateway that carries them.
+function MeshHeader({ mesh }) {
+  const st = meshState(mesh.classification);
+  return (
+    <tr className="mesh-row">
+      <th colSpan={4} scope="colgroup">
+        <span className="mesh-name">{mesh.suburb}</span>
+        <span className="mono muted">{mesh.postcode}</span>
+        <span className={`pill ${st.pill}`}>{st.label}</span>
+        {mesh.gateway.state === "down" && <span className="muted">gateway {mesh.gateway.id} down</span>}
+        <Link className="text-action mesh-link" to={`/outages?location=${encodeURIComponent(mesh.label)}`}>
+          Outages
+        </Link>
+      </th>
+    </tr>
+  );
+}
+
+function DeviceList({ summary, meshes, selectedId, onSelect }) {
   const [showSilent, setShowSilent] = useState(false);
   const live = summary.devices.filter((d) => !d.silent);
   const silent = summary.devices.filter((d) => d.silent);
-  const rows = showSilent ? summary.devices : live;
+  const visible = (ds) => (showSilent ? ds : ds.filter((d) => !d.silent));
+
+  // One group per mesh, then whatever no mesh claims. With no meshes (backend not
+  // answering /meshes) this is a single ungrouped list, as before.
+  const meshOf = new Map(meshes.flatMap((m) => m.sensors.map((s) => [s.id, m.postcode])));
+  const groups = [
+    ...meshes.map((m) => ({ mesh: m, devices: summary.devices.filter((d) => meshOf.get(d.id) === m.postcode) })),
+    { mesh: null, devices: summary.devices.filter((d) => !meshOf.has(d.id)) },
+  ].filter((g) => g.mesh || g.devices.length);
 
   return (
     <section className="panel devices" aria-labelledby="devices-title">
@@ -172,36 +223,31 @@ function DeviceList({ summary, selectedId, onSelect }) {
         <thead>
           <tr>
             <th scope="col">Device</th>
-            <th scope="col" className="num">Score</th>
+            <th scope="col" className="num">Air quality</th>
             <th scope="col" className="num">1 min</th>
             <th scope="col" className="num">Last seen</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((d) => (
-            <tr
-              key={d.id}
-              className={`${d.silent ? "is-silent" : ""} ${d.id === selectedId ? "is-selected" : ""}`}
-            >
-              <td>
-                <button
-                  type="button"
-                  className="row-select"
-                  onClick={() => onSelect(d.id)}
-                  aria-pressed={d.id === selectedId}
-                  title={d.id}
-                >
-                  <span className="mono id">{d.short}</span>
-                  {d.score >= ALERT_SCORE && !d.silent && <span className="pill pill-negative">Over alert</span>}
-                  {d.silent && <span className="pill pill-neutral">Silent</span>}
-                </button>
-              </td>
-              <td className="num strong">{d.score}</td>
-              <td className="num muted">{fmtChange(d.change) ?? "—"}</td>
-              <td className="num muted">{fmtAge(d.age)}</td>
-            </tr>
-          ))}
-          {!rows.length && (
+          {groups.map((g) => {
+            const rows = visible(g.devices);
+            return (
+              <Fragment key={g.mesh?.postcode ?? "ungrouped"}>
+                {g.mesh && <MeshHeader mesh={g.mesh} />}
+                {rows.map((d) => (
+                  <DeviceRow key={d.id} d={d} selectedId={selectedId} onSelect={onSelect} />
+                ))}
+                {g.mesh && !rows.length && (
+                  <tr>
+                    <td colSpan={4} className="empty-row">
+                      No device in {g.mesh.suburb} is reporting right now.
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+          {!groups.length && (
             <tr>
               <td colSpan={4} className="empty-row">
                 No device is reporting right now.
@@ -276,122 +322,134 @@ export default function Home() {
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
+  const { meshes, widerOutage, meshesDown } = useMeshes(paused);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
-    ? `Risk score, last ${fmtSpanWords(slice.end - slice.start)}`
-    : `Risk score, ${fmtTime(slice.start)} – ${fmtTime(slice.end)}`;
+    ? `Air quality, last ${fmtSpanWords(slice.end - slice.start)}`
+    : `Air quality, ${fmtTime(slice.start)} – ${fmtTime(slice.end)}`;
 
   return (
     <main className="canvas">
-      <header className="title-row">
-        <div>
-          <p className="scope">Wildfire IoT · minikube</p>
-          <h1>Sensor overview</h1>
-          <p className="finding">{raw ? <Finding summary={summary} /> : "Connecting to the backend…"}</p>
-        </div>
-        <div className="title-actions">
-          {error ? (
-            <span className="stamp stamp-error" role="status">
-              Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-              <button type="button" className="text-action" onClick={retry}>
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span className="stamp num" role="status">
-              {paused ? "Paused" : "Live"}
-              {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-            </span>
-          )}
-          <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-            {paused ? "Resume" : "Pause"}
-          </button>
-        </div>
-      </header>
+        <header className="title-row">
+          <div>
+            <p className="scope">Wildfire IoT · minikube</p>
+            <h1>Sensor overview</h1>
+            <p className="finding">
+              {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
+              {widerOutage && (
+                <>
+                  {" "}
+                  <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
+                </>
+              )}
+            </p>
+          </div>
+          <div className="title-actions">
+            {error ? (
+              <span className="stamp stamp-error" role="status">
+                Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+                <button type="button" className="text-action" onClick={retry}>
+                  Retry
+                </button>
+              </span>
+            ) : (
+              <span className="stamp num" role="status">
+                {paused ? "Paused" : "Live"}
+                {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+              </span>
+            )}
+            <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+              {paused ? "Resume" : "Pause"}
+            </button>
+          </div>
+        </header>
 
-      {raw === null && !error ? (
-        <Skeleton />
-      ) : (
-        <div className="grid">
-          <Kpis summary={summary} />
-
-          <section className="panel chart-panel" aria-labelledby="chart-title">
-            <header className="panel-head">
-              <h2 id="chart-title">{sliceTitle}</h2>
-              <div className="legend" aria-hidden="true">
-                <span className="legend-item">
-                  <span className="swatch swatch-selected" />
-                  <span className="mono">{selected?.short ?? "—"}</span>
-                </span>
-                <span className="legend-item">
-                  <span className="swatch swatch-other" />
-                  Other devices
-                </span>
-                <span className="legend-item">
-                  <span className="swatch swatch-ref" />
-                  Alert level
-                </span>
-              </div>
-            </header>
-            <RiskChart
-              devices={summary.devices}
+        {raw === null && !error ? (
+          <Skeleton />
+        ) : (
+          <div className="grid">
+            <Kpis summary={summary} />
+            <LocationPanel
+              locations={locations}
+              meshes={meshes}
+              error={locError}
               selectedId={selectedId}
-              start={slice.start}
-              end={slice.end}
-              height={208}
+              selectedGateway={pickedGateway}
+              silentIds={silentIds}
+              onSelect={setPicked}
+              onCheck={checkLocation}
+              checking={checking}
             />
-            <div className="slice-block">
-              <TimeSlice
+
+            <section className="panel chart-panel" aria-labelledby="chart-title">
+              <header className="panel-head">
+                <h2 id="chart-title">
+                  {sliceTitle}
+                </h2>
+                <div className="legend" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="swatch swatch-selected" />
+                    <span className="mono">{selected?.short ?? "—"}</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-other" />
+                    Other sensors
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-alert" />
+                    Fire alert
+                  </span>
+                </div>
+              </header>
+              <RiskChart
                 devices={summary.devices}
                 selectedId={selectedId}
-                from={from}
-                to={now}
                 start={slice.start}
                 end={slice.end}
-                onChange={slice.setRange}
+                height={208}
               />
-              <div className="slice-bar">
-                <span className="slice-range num">
-                  {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
-                </span>
-                <div className="slice-actions">
-                  {!slice.isDefault && (
-                    <button type="button" className="text-action" onClick={slice.reset}>
-                      Back to last {fmtSpanWords(WINDOW_S)}
+              <div className="slice-block">
+                <TimeSlice
+                  devices={summary.devices}
+                  selectedId={selectedId}
+                  from={from}
+                  to={now}
+                  start={slice.start}
+                  end={slice.end}
+                  onChange={slice.setRange}
+                />
+                <div className="slice-bar">
+                  <span className="slice-range num">
+                    {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
+                  </span>
+                  <div className="slice-actions">
+                    {!slice.isDefault && (
+                      <button type="button" className="text-action" onClick={slice.reset}>
+                        Back to last {fmtSpanWords(WINDOW_S)}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button-sm lock"
+                      aria-pressed={slice.locked}
+                      onClick={slice.toggleLock}
+                      title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
+                    >
+                      <LockIcon locked={slice.locked} />
+                      <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="button button-sm lock"
-                    aria-pressed={slice.locked}
-                    onClick={slice.toggleLock}
-                    title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
-                  >
-                    <LockIcon locked={slice.locked} />
-                    <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
-          <LocationPanel
-            locations={locations}
-            error={locError}
-            selectedId={selectedId}
-            selectedGateway={pickedGateway}
-            silentIds={silentIds}
-            onSelect={setPicked}
-            onCheck={checkLocation}
-            checking={checking}
-          />
-          <HeartbeatLog readings={readings} />
-          <Feed />
-        </div>
-      )}
+            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} />
+            <HeartbeatLog readings={readings} />
+            <Feed />
+          </div>
+        )}
     </main>
   );
 }

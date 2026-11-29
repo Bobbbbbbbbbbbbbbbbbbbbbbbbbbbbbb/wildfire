@@ -11,6 +11,10 @@ app.register_blueprint(connectivity.bp)
 def get_logs():
     return jsonify(logic.logs)
 
+@app.route("/meshes", methods=["GET"])
+def get_meshes():
+    return jsonify(logic.mesh_snapshot())
+
 @app.route("/outages", methods=["GET"])
 def get_outages():
     return jsonify(logic.outages)

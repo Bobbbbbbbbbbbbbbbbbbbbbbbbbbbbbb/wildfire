@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, fmtTime, niceScale } from "../lib/telemetry";
+import { fmtTime, niceScale } from "../lib/telemetry";
 
 export const MIN_SPAN = 15; // seconds: the narrowest slice
 const H = 48;
@@ -19,7 +19,7 @@ export default function TimeSlice({ devices, selectedId, from, to, start, end, o
   const span = Math.max(1, to - from);
   const x = (t) => ((t - from) / span) * width;
   const all = devices.flatMap((d) => d.rows.map((r) => r.score));
-  const { top } = niceScale(Math.max(ALERT_SCORE, ...all), 2);
+  const { top } = niceScale(Math.max(1, ...all), 2);
   const y = (v) => H - 3 - (v / top) * (H - 6);
   const path = (rows) => rows.map((r, i) => `${i ? "L" : "M"}${x(r.t).toFixed(1)},${y(r.score).toFixed(1)}`).join("");
 

@@ -2,8 +2,19 @@
 // Every figure on screen is derived here from the rows, never typed separately.
 
 export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic.py)
-export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
 export const WINDOW_S = 300; // chart window: last 5 minutes
+
+/** Round axis steps covering [min, max]. */
+export function niceRange(min, max, ticks = 4) {
+  const raw = Math.max(1, max - min) / ticks;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const values = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) values.push(Math.round(v * 100) / 100);
+  return { lo, hi, values };
+}
 
 /**
  * "device-548bf98489-wl9lc" -> "wl9lc": the part that differs between pods.
@@ -15,18 +26,24 @@ export function shortId(id) {
   return parts[parts.length - 1] || id;
 }
 
-/** Raw log rows -> [{ device, t, score }] sorted by time. Malformed payloads are skipped. */
+/**
+ * Raw log rows -> [{ device, t, score, fire }] sorted by time. score is the heartbeat's
+ * airQuality; fire is its fireAlertStatus (2 = smoke or fire). Malformed payloads are skipped.
+ */
 export function parseLogs(raw) {
   const out = [];
   for (const row of raw ?? []) {
     let score = NaN;
+    let fire = false;
     try {
-      score = Number(JSON.parse(row.payload).score);
+      const hb = JSON.parse(row.payload);
+      score = Number(hb.airQuality);
+      fire = hb.fireAlertStatus === 2;
     } catch {
       /* not a heartbeat payload */
     }
     if (Number.isFinite(score) && Number.isFinite(row.timestamp)) {
-      out.push({ device: row.device, t: row.timestamp, score });
+      out.push({ device: row.device, t: row.timestamp, score, fire });
     }
   }
   return out.sort((a, b) => a.t - b.t);
@@ -58,6 +75,7 @@ export function summarize(readings, now) {
       short: shortId(id),
       rows,
       score: last.score,
+      fire: last.fire,
       lastSeen: last.t,
       age,
       change: ref ? last.score - ref.score : null, // vs 1 min before its last reading
@@ -72,16 +90,15 @@ export function summarize(readings, now) {
 
   const live = devices.filter((d) => !d.silent);
   const highest = live[0] ?? null;
-  const mean = live.length ? live.reduce((s, d) => s + d.score, 0) / live.length : null;
   const lastMinute = readings.filter((r) => r.t > now - 60).length;
-  const above = live.filter((d) => d.score >= ALERT_SCORE);
+  const alerts = live.filter((d) => d.fire);
 
   console.assert(
     live.length + devices.filter((d) => d.silent).length === devices.length,
     "device counts do not add up"
   );
 
-  return { devices, live, highest, mean, lastMinute, above };
+  return { devices, live, highest, lastMinute, alerts };
 }
 
 /** Round, even axis steps with the top tick above the maximum. */
@@ -160,4 +177,8 @@ export function readingNear(rows, t, tolerance) {
   return best;
 }
 
-export const fmtChange =(c) => (c === null ? null : c === 0 ? "0" : `${c > 0 ? "+" : "−"}${Math.abs(c)}`);
+export function fmtChange(c) {
+  if (c === null) return null;
+  const r = Math.round(c * 10) / 10;
+  return r === 0 ? "0" : `${r > 0 ? "+" : "−"}${Math.abs(r)}`;
+}
