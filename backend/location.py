@@ -123,7 +123,9 @@ MOCK_RESPONSES = {
 TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None, "identifier_not_found": None}
 
 # Which saved sandbox scenario each gateway's SIM plays.
-SCENARIOS = {"gateway-0": "polygon", "gateway-1": "circle", "gateway-2": "unable_to_locate"}
+SCENARIOS = {"gateway-0": "polygon", "gateway-1": "circle", "gateway-2": "unable_to_locate",
+             "gateway-3": "circle", "gateway-4": "unable_to_locate",
+             "gateway-5": "unable_to_locate", "gateway-6": "circle",}
 
 
 def _point(lat, lon):

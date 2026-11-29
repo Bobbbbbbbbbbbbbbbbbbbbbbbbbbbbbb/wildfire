@@ -35,6 +35,81 @@
         { "id": "device-6", "latitude": -37.439563, "longitude": 145.157470 },
         { "id": "device-7", "latitude": -37.442527, "longitude": 145.154982 }
       ]
-    }
+    },
+    "3758": {
+      "name": "Demo · application failure",
+      "suburb": "Wandong",
+      "state": "VIC",
+      "postcode": "3758",
+      "gateway": {
+        "id": "gateway-3",
+        "latitude": -37.36,
+        "longitude": 145.03,
+        "demoScenario": "application_failure",
+        "demoAfterSeconds": 90,
+        "msisdn": "61412345680"
+      },
+      "sensors": [
+        { "id": "device-8", "latitude": -37.358, "longitude": 145.032 }
+      ]
+    },
+    "3756": {
+      "name": "Demo · cellular outage",
+      "suburb": "Wallan",
+      "state": "VIC",
+      "postcode": "3756",
+      "gateway": {
+        "id": "gateway-4",
+        "latitude": -37.41,
+        "longitude": 144.99,
+        "demoScenario": "cellular_outage",
+        "demoAfterSeconds": 90,
+        "msisdn": "61412345681"
+      },
+      "sensors": [
+        { "id": "device-9", "latitude": -37.407999999999994, "longitude": 144.99200000000002 }
+      ]
+    },
+    "3764": {
+      "name": "Demo · power failure",
+      "suburb": "Kilmore",
+      "state": "VIC",
+      "postcode": "3764",
+      "gateway": {
+        "id": "gateway-5",
+        "latitude": -37.3,
+        "longitude": 144.95,
+        "demoScenario": "power_failure",
+        "demoAfterSeconds": 90,
+        "msisdn": "61412345682"
+      },
+      "sensors": [
+        { "id": "device-10", "latitude": -37.297999999999995, "longitude": 144.952 }
+      ]
+    },
+    "3750": {
+      "name": "Demo · intermittent sensor",
+      "suburb": "Wollert",
+      "state": "VIC",
+      "postcode": "3750",
+      "gateway": {
+          "id": "gateway-6",
+          "latitude": -37.600,
+          "longitude": 145.100,
+          "msisdn": "61412345683"
+      },
+      "sensors": [
+          {
+              "id": "device-11",
+              "latitude": -37.598,
+              "longitude": 145.102,
+              "demoIntermittent": {
+                  "afterSeconds": 90,
+                  "offlineSeconds": 45,
+                  "onlineSeconds": 45
+              }
+          }
+      ]
+    }    
   }
 }

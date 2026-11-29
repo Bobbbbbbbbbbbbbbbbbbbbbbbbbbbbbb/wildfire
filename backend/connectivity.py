@@ -20,6 +20,10 @@ MOCK_NUMBERS = {
     'gateway-0': '61412345678',
     'gateway-1': '61912345678',
     'gateway-2': '61412345679',
+    'gateway-3': '61412345680',
+    'gateway-4': '61412345681',
+    'gateway-5': '61412345682',
+    'gateway-6': '61412345683',
 }
 # Illustrative network observations
 MOCK_SCENARIOS = {

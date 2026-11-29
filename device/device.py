@@ -67,6 +67,17 @@ started = time.monotonic()
 history = []  # recent air quality readings
 baseline = None
 
+def radio_available(elapsed, config):
+    if not config or elapsed < config["afterSeconds"]:
+        return True
+
+    phase = (elapsed - config["afterSeconds"]) % (
+        config["offlineSeconds"] +
+        config["onlineSeconds"]
+    )
+
+    return phase >= config["offlineSeconds"]
+
 while True:
     elapsed = time.monotonic() - started
 
@@ -98,8 +109,9 @@ while True:
         "batteryPct": round(battery),
         "airQuality": round(air, 1),
     }).encode()
-    try:
-        radio.sendto(heartbeat, (GATEWAY_HOST, GATEWAY_PORT))
-    except OSError as e:  # gateway down or unresolvable: the packet is simply lost
-        print("no link to", GATEWAY_HOST, e, flush=True)
+    if radio_available(elapsed, SENSOR.get("demoIntermittent")):
+        try:
+            radio.sendto(heartbeat, (GATEWAY_HOST, GATEWAY_PORT))
+        except OSError as e:
+            print("no link to", GATEWAY_HOST, e, flush=True)
     time.sleep(EVERY)
