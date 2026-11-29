@@ -86,7 +86,7 @@ export default function HeartbeatLog({ readings }) {
             <tr>
               <th scope="col">Time</th>
               <th scope="col">Device</th>
-              <th scope="col" className="num">Score</th>
+              <th scope="col" className="num">Air quality</th>
               <th scope="col" className="num">Change</th>
             </tr>
           </thead>

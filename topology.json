@@ -1,0 +1,40 @@
+{
+  "_comment": "Single source of truth for how devices are grouped. A location is a postcode: one local mesh per postcode, with one gateway that talks to MQTT for every sensor in it. Sensors in a mesh would also hear each other over LoRa (a concept only, not simulated). run.sh loads this file into the 'topology' ConfigMap. Suburbs and postcodes are approximate demo values for the Mt Disappointment area. Sensor positions are their install positions (sensors have no GPS).",
+  "meshes": {
+    "3658": {
+      "name": "NW cluster",
+      "suburb": "Strath Creek",
+      "state": "VIC",
+      "postcode": "3658",
+      "gateway": { "id": "gateway-0", "latitude": -37.4030, "longitude": 145.1040 },
+      "sensors": [
+        { "id": "device-0", "latitude": -37.401383, "longitude": 145.102756 },
+        { "id": "device-1", "latitude": -37.404347, "longitude": 145.102078 },
+        { "id": "device-2", "latitude": -37.403359, "longitude": 145.106375 }
+      ]
+    },
+    "3757": {
+      "name": "Central cluster",
+      "suburb": "Humevale",
+      "state": "VIC",
+      "postcode": "3757",
+      "gateway": { "id": "gateway-1", "latitude": -37.4220, "longitude": 145.1300 },
+      "sensors": [
+        { "id": "device-3", "latitude": -37.420473, "longitude": 145.131583 },
+        { "id": "device-4", "latitude": -37.423617, "longitude": 145.131018 },
+        { "id": "device-5", "latitude": -37.421820, "longitude": 145.127399 }
+      ]
+    },
+    "3763": {
+      "name": "SE cluster",
+      "suburb": "Kinglake",
+      "state": "VIC",
+      "postcode": "3763",
+      "gateway": { "id": "gateway-2", "latitude": -37.4410, "longitude": 145.1560 },
+      "sensors": [
+        { "id": "device-6", "latitude": -37.439563, "longitude": 145.157470 },
+        { "id": "device-7", "latitude": -37.442527, "longitude": 145.154982 }
+      ]
+    }
+  }
+}

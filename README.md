@@ -1,6 +1,6 @@
 # Wildfire IoT
 
-Devices -> MQTT Broker (Mosquitto) -> Backend
+Devices -> (local mesh) -> Gateway -> MQTT Broker (Mosquitto) -> Backend
 
 ```
 # 0. Make sure your docker daemon is running.

@@ -1,6 +1,7 @@
 import "leaflet/dist/leaflet.css";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
+import { meshState } from "../lib/mesh";
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 
 const VICTORIA = [-37.4, 144.6];
@@ -59,6 +60,7 @@ function FitAreas({ corners: next }) {
 const GATEWAY_ICON = {
   idle: L.divIcon({ className: "gw-icon", iconSize: [12, 12] }),
   active: L.divIcon({ className: "gw-icon is-active", iconSize: [14, 14] }),
+  down: L.divIcon({ className: "gw-icon is-down", iconSize: [14, 14] }),
 };
 
 const ll = (p) => [p.latitude, p.longitude];
@@ -76,10 +78,12 @@ function AreaShape({ area, pathOptions }) {
  * size, is drawn around it; sensors (dots) sit at their install positions with a line
  * to the gateway they relay through. The selected sensor and its gateway take the data
  * hue (or a picked gateway on its own); a silent sensor is faded with a dashed link.
+ * A gateway whose mesh is in outage turns red and says so in its label.
  */
-export default function LocationMap({ locations, selectedId, activeGateway, silentIds, onSelect }) {
+export default function LocationMap({ locations, meshes = [], selectedId, activeGateway, silentIds, onSelect }) {
   const gateways = useMemo(() => locations.filter((l) => l.kind === "gateway"), [locations]);
   const sensors = useMemo(() => locations.filter((l) => l.kind === "sensor" && l.position), [locations]);
+  const meshOfGateway = useMemo(() => Object.fromEntries(meshes.map((m) => [m.gateway.id, m.classification])), [meshes]);
   const gatewayAt = useMemo(() => Object.fromEntries(gateways.map((g) => [g.device, g.position])), [gateways]);
   const corners = useMemo(
     () => [
@@ -163,12 +167,19 @@ export default function LocationMap({ locations, selectedId, activeGateway, sile
           <Marker
             key={g.device}
             position={ll(g.position)}
-            icon={g.device === activeGateway ? GATEWAY_ICON.active : GATEWAY_ICON.idle}
+            icon={
+              meshOfGateway[g.device] === "mesh-outage"
+                ? GATEWAY_ICON.down
+                : g.device === activeGateway
+                  ? GATEWAY_ICON.active
+                  : GATEWAY_ICON.idle
+            }
             keyboard={false}
             eventHandlers={{ click: () => onSelect(g.device) }}
           >
             <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
               {g.device}
+              {meshState(meshOfGateway[g.device]).short && ` · ${meshState(meshOfGateway[g.device]).short}`}
               {g.status === "located" ? "" : ` · ${g.error?.status ?? "no fix"}`}
             </Tooltip>
           </Marker>
