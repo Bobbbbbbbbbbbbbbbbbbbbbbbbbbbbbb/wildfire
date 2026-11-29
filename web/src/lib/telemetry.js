@@ -2,7 +2,7 @@
 // Every figure on screen is derived here from the rows, never typed separately.
 
 export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic.py)
-export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
+export const ALERT_SCORE = 50; // default alert level; operators can change it on the Alerts tab
 export const WINDOW_S = 300; // chart window: last 5 minutes
 
 /**
@@ -15,34 +15,99 @@ export function shortId(id) {
   return parts[parts.length - 1] || id;
 }
 
+/** One raw log row -> { device, t, score }, or null when it isn't a heartbeat. */
+export function parseRow(row) {
+  let score = NaN;
+  try {
+    score = Number(JSON.parse(row.payload).score);
+  } catch {
+    /* not a heartbeat payload */
+  }
+  if (!Number.isFinite(score) || !Number.isFinite(row?.timestamp) || typeof row.device !== "string") return null;
+  return { device: row.device, t: row.timestamp, score };
+}
+
 /** Raw log rows -> [{ device, t, score }] sorted by time. Malformed payloads are skipped. */
 export function parseLogs(raw) {
   const out = [];
   for (const row of raw ?? []) {
-    let score = NaN;
-    try {
-      score = Number(JSON.parse(row.payload).score);
-    } catch {
-      /* not a heartbeat payload */
-    }
-    if (Number.isFinite(score) && Number.isFinite(row.timestamp)) {
-      out.push({ device: row.device, t: row.timestamp, score });
-    }
+    const r = parseRow(row);
+    if (r) out.push(r);
   }
   return out.sort((a, b) => a.t - b.t);
 }
 
-// Last reading at or before time t (rows sorted by time).
-function readingAt(rows, t) {
-  let found = null;
-  for (const r of rows) {
-    if (r.t <= t) found = r;
-    else break;
+const rowKey = (row) => (row ? `${row.device}@${row.timestamp}` : null);
+
+/**
+ * parseLogs for an append-only log: parses only the rows added since `prev`, so a poll
+ * costs the new rows rather than the whole history. Starts over when the log shrank or
+ * its first row changed (the backend restarted). Returns `prev` itself when nothing changed.
+ */
+export function appendLogs(prev, raw) {
+  const rows = raw ?? [];
+  const first = rowKey(rows[0]);
+  const fresh = !prev || rows.length < prev.count || first !== prev.first;
+  if (!fresh && rows.length === prev.count) return prev;
+
+  const base = fresh ? [] : prev.readings;
+  const added = [];
+  for (let i = fresh ? 0 : prev.count; i < rows.length; i++) {
+    const r = parseRow(rows[i]);
+    if (r) added.push(r);
   }
-  return found;
+  const readings = base.concat(added);
+  // The backend stamps rows as they arrive, so they come in time order; sort only if not.
+  for (let i = Math.max(1, base.length); i < readings.length; i++) {
+    if (readings[i].t < readings[i - 1].t) {
+      readings.sort((a, b) => a.t - b.t);
+      break;
+    }
+  }
+  return { count: rows.length, first, readings };
 }
 
-export function summarize(readings, now) {
+/** Largest value without spreading: Math.max(...values) throws past ~125k values. */
+export function maxOf(values, init = -Infinity) {
+  let m = init;
+  for (const v of values) if (v > m) m = v;
+  return m;
+}
+
+/** Index of the first row with r.t >= t (rows sorted by time); rows.length if none. */
+export function lowerBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Index of the first row with r.t > t (rows sorted by time); rows.length if none. */
+export function upperBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Last reading at or before time t (rows sorted by time). */
+export function readingAt(rows, t) {
+  return rows[upperBound(rows, t) - 1] ?? null;
+}
+
+/**
+ * Per-device state at `now`. `silentAfter` is how long without a heartbeat before a
+ * device counts as silent; `alertLevel` is the score that counts as over alert.
+ */
+export function summarize(readings, now, { alertLevel = ALERT_SCORE, silentAfter = SILENT_AFTER_S } = {}) {
   const byDevice = new Map();
   for (const r of readings) {
     if (!byDevice.has(r.device)) byDevice.set(r.device, []);
@@ -61,7 +126,7 @@ export function summarize(readings, now) {
       lastSeen: last.t,
       age,
       change: ref ? last.score - ref.score : null, // vs 1 min before its last reading
-      silent: age > SILENT_AFTER_S,
+      silent: age > silentAfter,
     };
   });
 
@@ -71,17 +136,25 @@ export function summarize(readings, now) {
   );
 
   const live = devices.filter((d) => !d.silent);
+  const silent = devices.filter((d) => d.silent);
   const highest = live[0] ?? null;
   const mean = live.length ? live.reduce((s, d) => s + d.score, 0) / live.length : null;
-  const lastMinute = readings.filter((r) => r.t > now - 60).length;
-  const above = live.filter((d) => d.score >= ALERT_SCORE);
+  const lastMinute = readings.length - upperBound(readings, now - 60);
+  const above = live.filter((d) => d.score >= alertLevel);
+  const newest = readings.length ? readings[readings.length - 1].t : null;
 
-  console.assert(
-    live.length + devices.filter((d) => d.silent).length === devices.length,
-    "device counts do not add up"
-  );
+  return { devices, live, silent, highest, mean, lastMinute, above, newest };
+}
 
-  return { devices, live, highest, mean, lastMinute, above };
+/** Median gap between one device's consecutive heartbeats: the interval devices actually use. */
+export function heartbeatInterval(devices) {
+  const gaps = [];
+  for (const d of devices) {
+    for (let i = Math.max(1, d.rows.length - 12); i < d.rows.length; i++) gaps.push(d.rows[i].t - d.rows[i - 1].t);
+  }
+  if (!gaps.length) return null;
+  gaps.sort((a, b) => a - b);
+  return gaps[gaps.length >> 1];
 }
 
 /** Round, even axis steps with the top tick above the maximum. */
@@ -142,22 +215,69 @@ export function timeTicks(start, end, maxLabels) {
 
 /** Rows inside [start, end] plus one either side, so lines run to the plot's edges. */
 export function sliceRows(rows, start, end) {
-  let i = rows.findIndex((r) => r.t >= start);
-  if (i === -1) return rows.length ? [rows.at(-1)] : [];
-  let j = rows.findIndex((r) => r.t > end);
-  if (j === -1) j = rows.length;
+  const i = lowerBound(rows, start);
+  if (i === rows.length) return rows.length ? [rows.at(-1)] : [];
+  const j = upperBound(rows, end);
   return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
+}
+
+/**
+ * At most the lowest and highest reading per bucket (in time order), plus the first and
+ * last row, so a path over hours of history stays a few points per pixel.
+ */
+export function decimate(rows, start, end, buckets) {
+  buckets = Math.max(1, Math.floor(buckets));
+  if (rows.length <= Math.max(4, buckets * 2)) return rows;
+  const span = Math.max(1e-9, end - start);
+  const out = [rows[0]];
+  let bucket = null;
+  let lo = null;
+  let hi = null;
+  const flush = () => {
+    if (!lo) return;
+    if (lo === hi) out.push(lo);
+    else if (lo.t <= hi.t) out.push(lo, hi);
+    else out.push(hi, lo);
+  };
+  for (let i = 1; i < rows.length - 1; i++) {
+    const r = rows[i];
+    const k = Math.min(buckets - 1, Math.max(0, Math.floor(((r.t - start) / span) * buckets)));
+    if (k !== bucket) {
+      flush();
+      bucket = k;
+      lo = hi = r;
+    } else {
+      if (r.score < lo.score) lo = r;
+      if (r.score > hi.score) hi = r;
+    }
+  }
+  flush();
+  out.push(rows[rows.length - 1]);
+  return out;
+}
+
+/**
+ * SVG path through the readings. A gap longer than `gap` seconds lifts the pen, so a
+ * silent spell shows as a break in the line rather than a straight bridge across it.
+ */
+export function linePath(pts, x, y, gap = SILENT_AFTER_S) {
+  let d = "";
+  let prev = null;
+  for (const p of pts) {
+    d += `${!prev || p.t - prev.t > gap ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`;
+    prev = p;
+  }
+  return d;
 }
 
 /** The reading nearest to t, if one lies within tolerance seconds. */
 export function readingNear(rows, t, tolerance) {
+  const i = lowerBound(rows, t);
   let best = null;
-  for (const r of rows) {
-    const d = Math.abs(r.t - t);
-    if (d <= tolerance && (!best || d < Math.abs(best.t - t))) best = r;
-    if (r.t > t + tolerance) break;
+  for (const r of [rows[i - 1], rows[i]]) {
+    if (r && Math.abs(r.t - t) <= tolerance && (!best || Math.abs(r.t - t) < Math.abs(best.t - t))) best = r;
   }
   return best;
 }
 
-export const fmtChange =(c) => (c === null ? null : c === 0 ? "0" : `${c > 0 ? "+" : "−"}${Math.abs(c)}`);
+export const fmtChange = (c) => (c === null ? null : c === 0 ? "0" : `${c > 0 ? "+" : "−"}${Math.abs(c)}`);

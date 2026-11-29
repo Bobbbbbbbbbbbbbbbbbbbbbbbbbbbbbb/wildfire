@@ -1,6 +1,18 @@
 import { useState } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, fmtClock, fmtTime, niceScale, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
+import {
+  ALERT_SCORE,
+  SILENT_AFTER_S,
+  decimate,
+  fmtClock,
+  fmtTime,
+  linePath,
+  niceScale,
+  readingNear,
+  shortId,
+  sliceRows,
+  timeTicks,
+} from "../lib/telemetry";
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 36 };
 const TIP_W = 176;
@@ -16,8 +28,10 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
 
   const span = Math.max(1, end - start);
   const visible = devices.map((d) => ({ ...d, pts: sliceRows(d.rows, start, end) })).filter((d) => d.pts.length);
-  const inWindow = visible.flatMap((d) => d.pts.filter((p) => p.t >= start && p.t <= end).map((p) => p.score));
-  const { top, values } = niceScale(Math.max(ALERT_SCORE, ...inWindow));
+  // A loop, not Math.max(...scores): a slice over the whole history can hold too many values to spread.
+  let peak = ALERT_SCORE;
+  for (const d of visible) for (const p of d.pts) if (p.t >= start && p.t <= end && p.score > peak) peak = p.score;
+  const { top, values } = niceScale(peak);
 
   const w = Math.max(0, width - PAD.left - PAD.right);
   const h = height - PAD.top - PAD.bottom;
@@ -28,7 +42,11 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
   const fmtTick = step < 60 ? fmtTime : fmtClock;
   const labels = ticks.filter((t) => x(t) > PAD.left + 18 && x(t) < PAD.left + w - 18);
 
-  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`).join("");
+  // Wide slices hold more readings than pixels: keep each pixel's low and high. Silent
+  // spells longer than that break the line instead of being bridged.
+  const buckets = Math.max(1, w);
+  const gap = Math.max(SILENT_AFTER_S, (2.5 * span) / buckets);
+  const path = (pts) => linePath(decimate(pts, start, end, buckets), x, y, gap);
   const selected = visible.find((d) => d.id === selectedId);
   const others = visible.filter((d) => d.id !== selectedId);
 

@@ -40,12 +40,35 @@ function reasonText(g) {
   return g.reason;
 }
 
+/** How a gateway's sensors are doing, when it isn't "all reporting". */
+function Health({ g, heard, silentIds, dark }) {
+  const sensors = g.sensors ?? [];
+  const silent = sensors.filter((d) => silentIds.has(d));
+  if (dark) {
+    return (
+      <span className="loc-health is-dark">
+        <span className="pill pill-negative">All sensors silent</span>
+        The gateway or its uplink may be down
+      </span>
+    );
+  }
+  if (!silent.length) return null;
+  const heardCount = sensors.filter((d) => heard.has(d)).length;
+  return (
+    <span className="loc-health">
+      {silent.length} of {heardCount} {heardCount === 1 ? "sensor" : "sensors"} silent: {silent.join(", ")}
+    </span>
+  );
+}
+
 export default function LocationPanel({
   locations,
   error,
   selectedId,
   selectedGateway,
   silentIds,
+  darkIds = new Set(),
+  stalled = false,
   onSelect,
   onCheck,
   checking,
@@ -74,6 +97,7 @@ export default function LocationPanel({
           selectedId={selectedSensor}
           activeGateway={activeGateway}
           silentIds={silentIds}
+          darkIds={darkIds}
           onSelect={onSelect}
         />
         <div className="loc-side">
@@ -97,8 +121,9 @@ export default function LocationPanel({
                     <Detail g={g} />
                   </span>
                 </button>
+                {!stalled && <Health g={g} heard={heard} silentIds={silentIds} dark={darkIds.has(g.device)} />}
                 <span className="loc-checked">
-                  <span className="num">
+                  <span className="num loc-checked-text">
                     Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
                   </span>
                   <button

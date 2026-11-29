@@ -1,40 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
+import { startPolling } from "../lib/poll";
 
 const POLL_MS = 5000;
 
 const byDevice = (a, b) => a.device.localeCompare(b.device, undefined, { numeric: true });
 
 /**
- * Polls GET /locations: each device's latest network location or error.
- * check(device) asks the backend to locate one device now and merges the answer in.
+ * Polls GET /locations: each device's latest network location or error, one request at a
+ * time. check(device) asks the backend to locate one device now and merges the answer in.
  */
-export default function useLocations(paused) {
+export default function useLocations(paused, clock) {
   const [locations, setLocations] = useState([]);
   const [error, setError] = useState(false);
   const [checking, setChecking] = useState(() => new Set());
 
   useEffect(() => {
     if (paused) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/locations")
-        .then((r) => {
+    return startPolling(
+      async (signal) => {
+        const sent = Date.now();
+        try {
+          const r = await fetch("/api/locations", { signal, cache: "no-store" });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((data) => {
-          if (!alive) return;
+          clock?.observe(r.headers.get("Date"), sent, Date.now());
+          const data = await r.json();
           setLocations(data.sort(byDevice));
           setError(false);
-        })
-        .catch(() => alive && setError(true));
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [paused]);
+        } catch {
+          if (!signal.aborted) setError(true);
+        }
+      },
+      { minMs: POLL_MS },
+    );
+  }, [paused, clock]);
 
   const check = useCallback((device) => {
     setChecking((s) => new Set(s).add(device));

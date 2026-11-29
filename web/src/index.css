@@ -24,6 +24,7 @@
 
   --positive: #3fc07a;
   --negative: #ff6b7d;
+  --warning: #f0b84d; /* stalled feed, partial outages */
   --pill-negative-bg: #2c1622;
   --pill-negative-ink: #ff8b98;
   --pill-neutral-bg: #142039;
@@ -170,6 +171,9 @@ h1 {
   gap: 10px;
   color: var(--pill-negative-ink);
 }
+.stamp-warn {
+  color: var(--warning);
+}
 
 /* ---------- Controls ---------- */
 .button {
@@ -266,6 +270,25 @@ h1 {
 .panel-meta {
   color: var(--faint);
   font-size: 12px;
+}
+.panel.is-wide {
+  grid-column: 1 / -1;
+}
+/* A panel that threw: says so, and offers a retry, while the rest keeps updating. */
+.panel-error h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.panel-error p {
+  margin-bottom: 10px;
+}
+.panel-note {
+  margin-top: 12px;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* ---------- KPIs: one container split by 1px dividers ---------- */
@@ -758,6 +781,14 @@ h1 {
 .map .gw-icon.is-active {
   background: var(--data);
 }
+/* Every sensor behind it is silent: hollow, with the negative edge. */
+.map .gw-icon.is-dark {
+  background: var(--surface);
+  border-color: var(--negative);
+}
+.map .gw-icon.is-dark.is-active {
+  box-shadow: 0 0 0 2px var(--data);
+}
 .map .leaflet-tooltip.map-label-gw {
   color: var(--muted);
 }
@@ -882,7 +913,25 @@ h1 {
   text-align: left;
 }
 .loc-checked .text-action {
+  flex: none;
   font-size: 12px;
+  white-space: nowrap;
+}
+.loc-checked-text {
+  min-width: 0;
+  text-align: left;
+}
+.loc-health {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.loc-health.is-dark {
+  color: var(--pill-negative-ink);
 }
 .loc-checked .text-action:disabled {
   color: var(--faint);

@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import ErrorBoundary from "./components/ErrorBoundary";
 import HeartbeatLog from "./components/HeartbeatLog";
 import LocationPanel from "./components/LocationPanel";
-import useLocations from "./components/useLocations";
 import RiskChart from "./components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "./components/TimeSlice";
+import useHeartbeats from "./components/useHeartbeats";
+import useLocations from "./components/useLocations";
+import { createClock } from "./lib/clock";
+import { darkGateways, meshFrom, splitByRegistry } from "./lib/mesh";
 import {
   ALERT_SCORE,
   SILENT_AFTER_S,
@@ -13,11 +17,10 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
-  parseLogs,
+  heartbeatInterval,
   summarize,
 } from "./lib/telemetry";
 
-const POLL_MS = 1000;
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
 /**
@@ -61,46 +64,6 @@ function LockIcon({ locked }) {
   );
 }
 
-function useHeartbeats(paused) {
-  const [raw, setRaw] = useState(null); // null = first load still pending
-  const [error, setError] = useState(false);
-  const [lastGood, setLastGood] = useState(null);
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (paused) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/logs")
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((data) => {
-          if (!alive) return;
-          const t = Date.now() / 1000;
-          setRaw(data);
-          setError(false);
-          setLastGood(t);
-          setNow(t);
-        })
-        .catch(() => {
-          if (!alive) return;
-          setError(true);
-          setNow(Date.now() / 1000);
-        });
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [paused, attempt]);
-
-  return { raw, error, lastGood, now, retry: () => setAttempt((n) => n + 1) };
-}
-
 function Mark() {
   // A flame drawn as one stroke: the product's mark.
   return (
@@ -132,23 +95,48 @@ function Rail() {
   );
 }
 
-function Finding({ summary }) {
-  const { live, highest, above, devices } = summary;
+const sensorsPhrase = (n) => (n === 2 ? "both sensors" : `all ${n} sensors`);
+
+/** One or two sentences: what's over the alert level, what has gone quiet, and the rest. */
+function Finding({ summary, stalled, dark }) {
+  const { live, silent, highest, above, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
-  if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
+  if (stalled) {
+    return `No heartbeat from any device for ${fmtAge(stalled.age)}. The devices may be fine: the backend may have stopped receiving from the broker.`;
+  }
+  const sentences = [];
   if (above.length) {
     const d = above[0];
-    return `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
-      above.length > 1 ? `, with ${above.length - 1} more over it` : ""
-    }.`;
+    sentences.push(
+      `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
+        above.length > 1 ? `, with ${above.length - 1} more over it` : ""
+      }.`
+    );
   }
-  const change = fmtChange(highest.change);
-  return `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${
-    highest.score
-  }${change ? `, ${change} on 1 min before` : ""}.`;
+  if (silent.length) {
+    const including = dark.length
+      ? `, including ${dark.map((g) => `${sensorsPhrase(g.sensors.length)} behind ${g.gateway}`).join(" and ")}`
+      : "";
+    sentences.push(
+      silent.length === 1 && !dark.length
+        ? `${silent[0].short} is silent, last heard ${fmtAge(silent[0].age)} ago.`
+        : `${silent.length} devices are silent${including}.`
+    );
+  }
+  if (!above.length && highest) {
+    const change = fmtChange(highest.change);
+    sentences.push(
+      silent.length
+        ? `The other ${live.length} ${live.length === 1 ? "is" : "are"} below ${ALERT_SCORE}; highest is ${highest.short} at ${highest.score}.`
+        : `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${highest.score}${
+            change ? `, ${change} on 1 min before` : ""
+          }.`
+    );
+  }
+  return sentences.join(" ");
 }
 
-function Kpis({ summary }) {
+function Kpis({ summary, interval }) {
   const { live, devices, highest, mean, lastMinute } = summary;
   return (
     <section className="panel kpis" aria-label="Key figures">
@@ -181,23 +169,25 @@ function Kpis({ summary }) {
       <div className="kpi">
         <span className="kpi-label">Heartbeats, last minute</span>
         <span className="kpi-value num">{lastMinute}</span>
-        <span className="kpi-sub">One per device every 5 s</span>
+        <span className="kpi-sub">{interval ? `One per device every ${fmtSpan(interval)}` : "Heartbeat interval not known yet"}</span>
       </div>
     </section>
   );
 }
 
-function DeviceList({ summary, selectedId, onSelect }) {
-  const [showSilent, setShowSilent] = useState(false);
-  const live = summary.devices.filter((d) => !d.silent);
-  const silent = summary.devices.filter((d) => d.silent);
+function DeviceList({ summary, unregistered, selectedId, onSelect }) {
+  // Silent devices stay in view: a sensor going dark can be the first sign of trouble.
+  const [showSilent, setShowSilent] = useState(true);
+  const { live, silent } = summary;
   const rows = showSilent ? summary.devices : live;
 
   return (
     <section className="panel devices" aria-labelledby="devices-title">
       <header className="panel-head">
         <h2 id="devices-title">Devices</h2>
-        <span className="panel-meta num">{live.length} reporting</span>
+        <span className="panel-meta num">
+          {live.length} reporting{silent.length ? ` · ${silent.length} silent` : ""}
+        </span>
       </header>
       <table className="table">
         <thead>
@@ -241,6 +231,19 @@ function DeviceList({ summary, selectedId, onSelect }) {
           )}
         </tbody>
       </table>
+      {unregistered.length > 0 && (
+        <p className="panel-note" role="note">
+          Ignoring heartbeats from{" "}
+          {unregistered.map((u, i) => (
+            <span key={u.id}>
+              {i ? ", " : ""}
+              <span className="mono">{u.id}</span>
+            </span>
+          ))}
+          : {unregistered.length === 1 ? "it isn't" : "they aren't"} in the gateway registry, so{" "}
+          {unregistered.length === 1 ? "it" : "they"} could be misconfigured or spoofed.
+        </p>
+      )}
       {silent.length > 0 && (
         <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
           {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
@@ -250,16 +253,17 @@ function DeviceList({ summary, selectedId, onSelect }) {
   );
 }
 
-function Feed() {
-  // Facts from device/device.py, backend/logic.py and wildfire.yaml.
+function Feed({ interval }) {
+  // Facts from device/device.py, backend/logic.py and wildfire.yaml; the heartbeat
+  // interval is measured from the data.
   const rows = [
     ["Broker", "mosquitto:1883"],
     ["Heartbeat topic", "devices/+/hb"],
     ["Status topic", "devices/+/status"],
-    ["Heartbeat every", "5 s"],
+    ["Heartbeat every", interval ? fmtSpan(interval) : "—"],
     ["Silent after", `${SILENT_AFTER_S} s`],
     ["Backend endpoint", "GET /logs :8080"],
-    ["Dashboard polls every", `${POLL_MS / 1000} s`],
+    ["Dashboard polls every", "1 s or slower"],
   ];
   return (
     <section className="panel feed" aria-labelledby="feed-title">
@@ -293,21 +297,67 @@ function Skeleton() {
   );
 }
 
+function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
+  if (error) {
+    return (
+      <span className="stamp stamp-error" role="status">
+        Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+        <button type="button" className="text-action" onClick={onRetry}>
+          Retry
+        </button>
+      </span>
+    );
+  }
+  if (stalled) {
+    return (
+      <span className="stamp stamp-warn num" role="status" title="The backend answers, but no device has reported">
+        Stalled · last heartbeat {fmtTime(newest)}
+      </span>
+    );
+  }
+  return (
+    <span className="stamp num" role="status">
+      {paused ? "Paused" : "Live"}
+      {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+    </span>
+  );
+}
+
 export default function App() {
+  const [clock] = useState(createClock);
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
-  const { raw, error, lastGood, now, retry } = useHeartbeats(paused);
+  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
 
-  const readings = useMemo(() => parseLogs(raw), [raw]);
+  const { gateways, registry } = useMemo(() => meshFrom(locations), [locations]);
+  const { accepted: readings, unregistered } = useMemo(
+    () => splitByRegistry(allReadings ?? [], registry),
+    [allReadings, registry]
+  );
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
+  const interval = useMemo(() => heartbeatInterval(summary.live), [summary]);
+
+  // The backend answers but nothing has reported for longer than the silence threshold:
+  // either every device lost contact or the backend stopped receiving from the broker.
+  const stalled =
+    !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
+      ? { since: summary.newest, age: now - summary.newest }
+      : null;
+  const isStalled = stalled !== null;
+  const dark = useMemo(
+    () => (isStalled ? [] : darkGateways(gateways, summary.devices)),
+    [isStalled, gateways, summary]
+  );
+  const darkIds = useMemo(() => new Set(dark.map((g) => g.gateway)), [dark]);
+
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
-  const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
+  const silentIds = useMemo(() => new Set(summary.silent.map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -322,109 +372,118 @@ export default function App() {
           <div>
             <p className="scope">Wildfire IoT · minikube</p>
             <h1>Sensor overview</h1>
-            <p className="finding">{raw ? <Finding summary={summary} /> : "Connecting to the backend…"}</p>
+            <p className="finding">
+              {allReadings ? <Finding summary={summary} stalled={stalled} dark={dark} /> : "Connecting to the backend…"}
+            </p>
           </div>
           <div className="title-actions">
-            {error ? (
-              <span className="stamp stamp-error" role="status">
-                Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-                <button type="button" className="text-action" onClick={retry}>
-                  Retry
-                </button>
-              </span>
-            ) : (
-              <span className="stamp num" role="status">
-                {paused ? "Paused" : "Live"}
-                {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-              </span>
-            )}
+            <Stamp
+              error={error}
+              stalled={stalled}
+              paused={paused}
+              lastGood={lastGood}
+              newest={summary.newest}
+              onRetry={retry}
+            />
             <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
               {paused ? "Resume" : "Pause"}
             </button>
           </div>
         </header>
 
-        {raw === null && !error ? (
+        {allReadings === null && !error ? (
           <Skeleton />
         ) : (
           <div className="grid">
-            <Kpis summary={summary} />
+            <ErrorBoundary name="Key figures" wide>
+              <Kpis summary={summary} interval={interval} />
+            </ErrorBoundary>
 
-            <section className="panel chart-panel" aria-labelledby="chart-title">
-              <header className="panel-head">
-                <h2 id="chart-title">
-                  {sliceTitle}
-                </h2>
-                <div className="legend" aria-hidden="true">
-                  <span className="legend-item">
-                    <span className="swatch swatch-selected" />
-                    <span className="mono">{selected?.short ?? "—"}</span>
-                  </span>
-                  <span className="legend-item">
-                    <span className="swatch swatch-other" />
-                    Other devices
-                  </span>
-                  <span className="legend-item">
-                    <span className="swatch swatch-ref" />
-                    Alert level
-                  </span>
-                </div>
-              </header>
-              <RiskChart
-                devices={summary.devices}
-                selectedId={selectedId}
-                start={slice.start}
-                end={slice.end}
-                height={208}
-              />
-              <div className="slice-block">
-                <TimeSlice
+            <ErrorBoundary name="Risk chart">
+              <section className="panel chart-panel" aria-labelledby="chart-title">
+                <header className="panel-head">
+                  <h2 id="chart-title">{sliceTitle}</h2>
+                  <div className="legend" aria-hidden="true">
+                    <span className="legend-item">
+                      <span className="swatch swatch-selected" />
+                      <span className="mono">{selected?.short ?? "—"}</span>
+                    </span>
+                    <span className="legend-item">
+                      <span className="swatch swatch-other" />
+                      Other devices
+                    </span>
+                    <span className="legend-item">
+                      <span className="swatch swatch-ref" />
+                      Alert level
+                    </span>
+                  </div>
+                </header>
+                <RiskChart
                   devices={summary.devices}
                   selectedId={selectedId}
-                  from={from}
-                  to={now}
                   start={slice.start}
                   end={slice.end}
-                  onChange={slice.setRange}
+                  height={208}
                 />
-                <div className="slice-bar">
-                  <span className="slice-range num">
-                    {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
-                  </span>
-                  <div className="slice-actions">
-                    {!slice.isDefault && (
-                      <button type="button" className="text-action" onClick={slice.reset}>
-                        Back to last {fmtSpanWords(WINDOW_S)}
+                <div className="slice-block">
+                  <TimeSlice
+                    devices={summary.devices}
+                    selectedId={selectedId}
+                    from={from}
+                    to={now}
+                    start={slice.start}
+                    end={slice.end}
+                    onChange={slice.setRange}
+                  />
+                  <div className="slice-bar">
+                    <span className="slice-range num">
+                      {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
+                    </span>
+                    <div className="slice-actions">
+                      {!slice.isDefault && (
+                        <button type="button" className="text-action" onClick={slice.reset}>
+                          Back to last {fmtSpanWords(WINDOW_S)}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button button-sm lock"
+                        aria-pressed={slice.locked}
+                        onClick={slice.toggleLock}
+                        title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
+                      >
+                        <LockIcon locked={slice.locked} />
+                        <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="button button-sm lock"
-                      aria-pressed={slice.locked}
-                      onClick={slice.toggleLock}
-                      title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
-                    >
-                      <LockIcon locked={slice.locked} />
-                      <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
-                    </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            </ErrorBoundary>
 
-            <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
-            <LocationPanel
-              locations={locations}
-              error={locError}
-              selectedId={selectedId}
-              selectedGateway={pickedGateway}
-              silentIds={silentIds}
-              onSelect={setPicked}
-              onCheck={checkLocation}
-              checking={checking}
-            />
-            <HeartbeatLog readings={readings} />
-            <Feed />
+            <ErrorBoundary name="Devices">
+              <DeviceList summary={summary} unregistered={unregistered} selectedId={selectedId} onSelect={setPicked} />
+            </ErrorBoundary>
+            <ErrorBoundary name="Network location" wide>
+              <LocationPanel
+                locations={locations}
+                error={locError}
+                selectedId={selectedId}
+                selectedGateway={pickedGateway}
+                silentIds={silentIds}
+                darkIds={darkIds}
+                stalled={Boolean(stalled)}
+                onSelect={setPicked}
+                onCheck={checkLocation}
+                checking={checking}
+              />
+            </ErrorBoundary>
+            <ErrorBoundary name="Latest heartbeats">
+              <HeartbeatLog readings={readings} />
+            </ErrorBoundary>
+            <ErrorBoundary name="Feed">
+              <Feed interval={interval} />
+            </ErrorBoundary>
           </div>
         )}
       </main>
