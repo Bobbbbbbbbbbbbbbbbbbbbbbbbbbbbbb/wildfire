@@ -19,7 +19,7 @@ import {
   fmtTime,
   summarize,
 } from "../lib/telemetry";
-import { meshState } from "../lib/mesh";
+import { meshFrom, meshState, splitByRegistry } from "../lib/mesh";
 
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
@@ -222,7 +222,7 @@ function MeshHeader({ mesh, stale }) {
   );
 }
 
-function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
+function DeviceList({ summary, meshes, unregistered, selectedId, onSelect, meshStale }) {
   const [showSilent, setShowSilent] = useState(false);
   const live = summary.devices.filter((d) => !d.silent);
   const silent = summary.devices.filter((d) => d.silent);
@@ -281,6 +281,19 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
           )}
         </tbody>
       </table>
+      {unregistered.length > 0 && (
+        <p className="panel-note" role="note">
+          Ignoring heartbeats from{" "}
+          {unregistered.map((u, i) => (
+            <span key={u.id}>
+              {i ? ", " : ""}
+              <span className="mono">{u.id}</span>
+            </span>
+          ))}
+          : {unregistered.length === 1 ? "it isn't" : "they aren't"} in the gateway registry, so{" "}
+          {unregistered.length === 1 ? "it" : "they"} could be misconfigured or spoofed.
+        </p>
+      )}
       {silent.length > 0 && (
         <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
           {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
@@ -364,8 +377,14 @@ export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
   const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
+  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
 
-  const readings = useMemo(() => allReadings ?? [], [allReadings]);
+  const { registry } = useMemo(() => meshFrom(locations), [locations]);
+  const { accepted: readings, unregistered } = useMemo(
+    () => splitByRegistry(allReadings ?? [], registry),
+    [allReadings, registry]
+  );
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
 
   // The backend answers but nothing has reported for longer than the silence threshold:
@@ -380,8 +399,6 @@ export default function Home() {
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
   const isStalled = stalled !== null;
   // Meshes none of whose sensors is heard, as the backend classifies them (GET /meshes).
   // While the whole feed is stalled, that says more about the backend than about any mesh.
@@ -512,7 +529,14 @@ export default function Home() {
           </ErrorBoundary>
 
           <ErrorBoundary name="Devices">
-            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
+            <DeviceList
+              summary={summary}
+              meshes={meshes}
+              unregistered={unregistered}
+              selectedId={selectedId}
+              onSelect={setPicked}
+              meshStale={paused || meshError}
+            />
           </ErrorBoundary>
           <ErrorBoundary name="Latest heartbeats">
             <HeartbeatLog readings={readings} />
