@@ -5,8 +5,11 @@ import { appendLogs } from "../lib/telemetry";
 const POLL_MS = 1000;
 
 /**
- * Polls GET /logs, one request at a time (see lib/poll.js). The log only grows, so each
- * poll parses just the new rows. `now` is the server's time (see lib/clock.js).
+ * Polls GET /logs. The log only grows, so each poll parses just the new rows.
+ *
+ * `now` is the server's time at the last good poll (see lib/clock.js). It stops while the
+ * backend is unreachable: with no data we can't say a device went silent, so a dead
+ * connection no longer turns every device silent.
  */
 export default function useHeartbeats(paused, clock) {
   const store = useRef(null);
@@ -26,7 +29,7 @@ export default function useHeartbeats(paused, clock) {
           const t = clock.now();
           setState({ readings: store.current.readings, error: false, lastGood: t, now: t });
         } catch {
-          if (!signal.aborted) setState((s) => ({ ...s, error: true, now: clock.now() }));
+          if (!signal.aborted) setState((s) => ({ ...s, error: true }));
         }
       },
       { minMs: POLL_MS },
