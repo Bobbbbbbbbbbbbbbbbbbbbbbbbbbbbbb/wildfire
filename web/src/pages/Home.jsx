@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
-import useLocations from "../components/useLocations";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
+import useHeartbeats from "../components/useHeartbeats";
+import useLocations from "../components/useLocations";
 import {
   ALERT_SCORE,
   SILENT_AFTER_S,
@@ -18,7 +19,6 @@ import {
   summarize,
 } from "../lib/telemetry";
 
-const POLL_MS = 1000;
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
 /**
@@ -60,46 +60,6 @@ function LockIcon({ locked }) {
       />
     </svg>
   );
-}
-
-function useHeartbeats(paused) {
-  const [raw, setRaw] = useState(null); // null = first load still pending
-  const [error, setError] = useState(false);
-  const [lastGood, setLastGood] = useState(null);
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (paused) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/logs")
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((data) => {
-          if (!alive) return;
-          const t = Date.now() / 1000;
-          setRaw(data);
-          setError(false);
-          setLastGood(t);
-          setNow(t);
-        })
-        .catch(() => {
-          if (!alive) return;
-          setError(true);
-          setNow(Date.now() / 1000);
-        });
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [paused, attempt]);
-
-  return { raw, error, lastGood, now, retry: () => setAttempt((n) => n + 1) };
 }
 
 function Finding({ summary }) {
@@ -229,7 +189,7 @@ function Feed() {
     ["Heartbeat every", "5 s"],
     ["Silent after", `${SILENT_AFTER_S} s`],
     ["Backend endpoint", "GET /logs :8080"],
-    ["Dashboard polls every", `${POLL_MS / 1000} s`],
+    ["Dashboard polls every", "1 s or slower"],
   ];
   return (
     <section className="panel feed" aria-labelledby="feed-title">
