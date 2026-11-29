@@ -7,7 +7,7 @@ import TimeSlice, { MIN_SPAN } from "./components/TimeSlice";
 import useHeartbeats from "./components/useHeartbeats";
 import useLocations from "./components/useLocations";
 import { createClock } from "./lib/clock";
-import { darkGateways, meshFrom } from "./lib/mesh";
+import { darkGateways, meshFrom, splitByRegistry } from "./lib/mesh";
 import {
   ALERT_SCORE,
   SILENT_AFTER_S,
@@ -174,7 +174,7 @@ function Kpis({ summary }) {
   );
 }
 
-function DeviceList({ summary, selectedId, onSelect }) {
+function DeviceList({ summary, unregistered, selectedId, onSelect }) {
   // Silent devices stay in view: a sensor going dark can be the first sign of trouble.
   const [showSilent, setShowSilent] = useState(true);
   const { live, silent } = summary;
@@ -230,6 +230,19 @@ function DeviceList({ summary, selectedId, onSelect }) {
           )}
         </tbody>
       </table>
+      {unregistered.length > 0 && (
+        <p className="panel-note" role="note">
+          Ignoring heartbeats from{" "}
+          {unregistered.map((u, i) => (
+            <span key={u.id}>
+              {i ? ", " : ""}
+              <span className="mono">{u.id}</span>
+            </span>
+          ))}
+          : {unregistered.length === 1 ? "it isn't" : "they aren't"} in the gateway registry, so{" "}
+          {unregistered.length === 1 ? "it" : "they"} could be misconfigured or spoofed.
+        </p>
+      )}
       {silent.length > 0 && (
         <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
           {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
@@ -315,8 +328,11 @@ export default function App() {
   const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
 
-  const { gateways } = useMemo(() => meshFrom(locations), [locations]);
-  const readings = useMemo(() => allReadings ?? [], [allReadings]);
+  const { gateways, registry } = useMemo(() => meshFrom(locations), [locations]);
+  const { accepted: readings, unregistered } = useMemo(
+    () => splitByRegistry(allReadings ?? [], registry),
+    [allReadings, registry]
+  );
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
 
   // The backend answers but nothing has reported for longer than the silence threshold:
@@ -443,7 +459,7 @@ export default function App() {
             </ErrorBoundary>
 
             <ErrorBoundary name="Devices">
-              <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
+              <DeviceList summary={summary} unregistered={unregistered} selectedId={selectedId} onSelect={setPicked} />
             </ErrorBoundary>
             <ErrorBoundary name="Network location" wide>
               <LocationPanel
