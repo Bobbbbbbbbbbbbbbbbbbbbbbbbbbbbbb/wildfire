@@ -91,14 +91,33 @@ export function maxOf(values, init = -Infinity) {
   return m;
 }
 
-// Last reading at or before time t (rows sorted by time).
-function readingAt(rows, t) {
-  let found = null;
-  for (const r of rows) {
-    if (r.t <= t) found = r;
-    else break;
+/** Index of the first row with r.t >= t (rows sorted by time); rows.length if none. */
+export function lowerBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t < t) lo = mid + 1;
+    else hi = mid;
   }
-  return found;
+  return lo;
+}
+
+/** Index of the first row with r.t > t (rows sorted by time); rows.length if none. */
+export function upperBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Last reading at or before time t (rows sorted by time). */
+export function readingAt(rows, t) {
+  return rows[upperBound(rows, t) - 1] ?? null;
 }
 
 export function summarize(readings, now) {
@@ -132,7 +151,7 @@ export function summarize(readings, now) {
 
   const live = devices.filter((d) => !d.silent);
   const highest = live[0] ?? null;
-  const lastMinute = readings.filter((r) => r.t > now - 60).length;
+  const lastMinute = readings.length - upperBound(readings, now - 60);
   const alerts = live.filter((d) => d.fire);
 
   console.assert(
@@ -201,20 +220,18 @@ export function timeTicks(start, end, maxLabels) {
 
 /** Rows inside [start, end] plus one either side, so lines run to the plot's edges. */
 export function sliceRows(rows, start, end) {
-  let i = rows.findIndex((r) => r.t >= start);
-  if (i === -1) return rows.length ? [rows.at(-1)] : [];
-  let j = rows.findIndex((r) => r.t > end);
-  if (j === -1) j = rows.length;
+  const i = lowerBound(rows, start);
+  if (i === rows.length) return rows.length ? [rows.at(-1)] : [];
+  const j = upperBound(rows, end);
   return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
 }
 
 /** The reading nearest to t, if one lies within tolerance seconds. */
 export function readingNear(rows, t, tolerance) {
+  const i = lowerBound(rows, t);
   let best = null;
-  for (const r of rows) {
-    const d = Math.abs(r.t - t);
-    if (d <= tolerance && (!best || d < Math.abs(best.t - t))) best = r;
-    if (r.t > t + tolerance) break;
+  for (const r of [rows[i - 1], rows[i]]) {
+    if (r && Math.abs(r.t - t) <= tolerance && (!best || Math.abs(r.t - t) < Math.abs(best.t - t))) best = r;
   }
   return best;
 }
