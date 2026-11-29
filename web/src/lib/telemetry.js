@@ -136,13 +136,14 @@ export function summarize(readings, now) {
   const mean = live.length ? live.reduce((s, d) => s + d.score, 0) / live.length : null;
   const lastMinute = readings.length - upperBound(readings, now - 60);
   const above = live.filter((d) => d.score >= ALERT_SCORE);
+  const newest = readings.length ? readings[readings.length - 1].t : null;
 
   console.assert(
     live.length + devices.filter((d) => d.silent).length === devices.length,
     "device counts do not add up"
   );
 
-  return { devices, live, highest, mean, lastMinute, above };
+  return { devices, live, highest, mean, lastMinute, above, newest };
 }
 
 /** Round, even axis steps with the top tick above the maximum. */
