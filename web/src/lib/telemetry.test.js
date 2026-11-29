@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   appendLogs,
   decimate,
+  fmtAge,
   heartbeatInterval,
   linePath,
   maxOf,
@@ -108,6 +109,15 @@ describe("decimate", () => {
   it("leaves short series alone", () => {
     const few = rows.slice(0, 50);
     assert.equal(decimate(few, start, end, 100), few);
+  });
+});
+
+describe("fmtAge", () => {
+  it("rounds before splitting into minutes and seconds", () => {
+    assert.equal(fmtAge(1559.7), "26 m 00 s");
+    assert.equal(fmtAge(59.6), "1 m 00 s");
+    assert.equal(fmtAge(42.2), "42 s");
+    assert.equal(fmtAge(7322), "2 h 2 m");
   });
 });
 
