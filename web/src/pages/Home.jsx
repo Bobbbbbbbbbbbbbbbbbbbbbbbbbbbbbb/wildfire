@@ -181,8 +181,36 @@ function DeviceRow({ d, selectedId, onSelect }) {
   );
 }
 
+function ConnectivityEvidence({ gateway, stale }) {
+  const event = gateway.lossOfConnectivity;
+  const hasField = Object.prototype.hasOwnProperty.call(gateway, "lossOfConnectivity");
+  const eventTime = event ? new Date(event.eventTime) : null;
+  const timeLabel = eventTime && Number.isFinite(eventTime.getTime())
+    ? eventTime.toLocaleString()
+    : event?.eventTime ?? "Unknown time";
+  return (
+    <div className="mesh-connectivity">
+      <span className="mesh-connectivity-label">Loss of Connectivity</span>
+      {event ? (
+        <>
+          <span className="pill pill-negative">Event received</span>
+          <span className="muted">{event.source === "mock" ? "Simulated Telstra event" : "Unverified source"}</span>
+          <span className="mesh-connectivity-detail">
+            <span>MSISDN <span className="mono">{event.msisdn}</span></span>
+            <span>Reason {event.lossOfConnectReason}: <span className="mono">{event.reason ?? "Unknown"}</span></span>
+            <span title={event.eventTime}>Event time: {timeLabel}</span>
+          </span>
+        </>
+      ) : (
+        <span className="muted">{hasField ? "No active connectivity loss event received" : "Connectivity evidence unavailable"}</span>
+      )}
+      {stale && <span className="muted">Last snapshot · may be stale</span>}
+    </div>
+  );
+}
+
 // A mesh is one location (postcode): its sensors and the gateway that carries them.
-function MeshHeader({ mesh }) {
+function MeshHeader({ mesh, stale }) {
   const st = meshState(mesh.classification);
   return (
     <tr className="mesh-row">
@@ -194,12 +222,13 @@ function MeshHeader({ mesh }) {
         <Link className="text-action mesh-link" to={`/outages?location=${encodeURIComponent(mesh.label)}`}>
           Outages
         </Link>
+        <ConnectivityEvidence gateway={mesh.gateway} stale={stale} />
       </th>
     </tr>
   );
 }
 
-function DeviceList({ summary, meshes, selectedId, onSelect }) {
+function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
   const [showSilent, setShowSilent] = useState(false);
   const live = summary.devices.filter((d) => !d.silent);
   const silent = summary.devices.filter((d) => d.silent);
@@ -233,7 +262,7 @@ function DeviceList({ summary, meshes, selectedId, onSelect }) {
             const rows = visible(g.devices);
             return (
               <Fragment key={g.mesh?.postcode ?? "ungrouped"}>
-                {g.mesh && <MeshHeader mesh={g.mesh} />}
+                {g.mesh && <MeshHeader mesh={g.mesh} stale={meshStale} />}
                 {rows.map((d) => (
                   <DeviceRow key={d.id} d={d} selectedId={selectedId} onSelect={onSelect} />
                 ))}
@@ -322,7 +351,7 @@ export default function Home() {
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
-  const { meshes, widerOutage, meshesDown } = useMeshes(paused);
+  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
@@ -445,7 +474,7 @@ export default function Home() {
               </div>
             </section>
 
-            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} />
+            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
             <HeartbeatLog readings={readings} />
             <Feed />
           </div>

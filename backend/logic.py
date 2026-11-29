@@ -3,6 +3,7 @@ import uuid
 import requests
 import paho.mqtt.client as mqtt
 import location
+import connectivity
 import topology
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
@@ -187,6 +188,7 @@ def mesh_snapshot(now=None):
                 "state": gateway_state(gw_id, now),
                 "lastSeen": g.get("seen"),
                 "sensorsHeard": g.get("heard"),
+                "lossOfConnectivity": connectivity.gateway_evidence(gw_id),
             },
             "sensors": [
                 {"id": s["id"], "state": sensor_state(s["id"], now), "lastSeen": last_seen.get(s["id"])}

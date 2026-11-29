@@ -1,8 +1,10 @@
 from flask import Flask, jsonify
 import logic
 import location
+import connectivity
 
 app = Flask(__name__)
+app.register_blueprint(connectivity.bp)
 
 
 @app.route("/logs", methods=["GET"])
@@ -20,13 +22,12 @@ def get_outages():
 
 @app.route("/locations", methods=["GET"])
 def get_locations():
-    return jsonify(list(location.locations.values()))
+    return jsonify(location.snapshot())
 
 
 @app.route("/locations/<gateway>/check", methods=["POST"])
 def check_location(gateway):
-    """Locate one gateway now, on request. In mock mode (the default) this serves the
-    saved sandbox response with a fresh timestamp; no real API call is made."""
+    """Locate one gateway now, using simulated cellular state in mock mode."""
     if gateway not in location.GATEWAYS:
         return jsonify({"message": f"{gateway} is not a gateway with a SIM"}), 404
     return jsonify(location.locate(gateway, "manual"))
