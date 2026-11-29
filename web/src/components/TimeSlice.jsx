@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, decimate, fmtTime, niceScale } from "../lib/telemetry";
+import { ALERT_SCORE, SILENT_AFTER_S, decimate, fmtTime, linePath, niceScale } from "../lib/telemetry";
 
 export const MIN_SPAN = 15; // seconds: the narrowest slice
 const H = 48;
@@ -23,12 +23,11 @@ export default function TimeSlice({ devices, selectedId, from, to, start, end, o
   for (const d of devices) for (const r of d.rows) if (r.score > peak) peak = r.score;
   const { top } = niceScale(peak, 2);
   const y = (v) => H - 3 - (v / top) * (H - 6);
-  // Hours of history in a few hundred pixels: keep each pixel's low and high.
+  // Hours of history in a few hundred pixels: keep each pixel's low and high, and only
+  // break the line at gaps wider than a couple of pixels.
   const buckets = Math.max(1, width);
-  const path = (rows) =>
-    decimate(rows, from, to, buckets)
-      .map((r, i) => `${i ? "L" : "M"}${x(r.t).toFixed(1)},${y(r.score).toFixed(1)}`)
-      .join("");
+  const gap = Math.max(SILENT_AFTER_S, (2.5 * span) / buckets);
+  const path = (rows) => linePath(decimate(rows, from, to, buckets), x, y, gap);
 
   // Keep a moved window whole and inside the history.
   const fit = (s, e) => {

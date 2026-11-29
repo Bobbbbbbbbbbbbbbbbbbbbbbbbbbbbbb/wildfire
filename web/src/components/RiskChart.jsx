@@ -1,6 +1,18 @@
 import { useState } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, decimate, fmtClock, fmtTime, niceScale, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
+import {
+  ALERT_SCORE,
+  SILENT_AFTER_S,
+  decimate,
+  fmtClock,
+  fmtTime,
+  linePath,
+  niceScale,
+  readingNear,
+  shortId,
+  sliceRows,
+  timeTicks,
+} from "../lib/telemetry";
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 36 };
 const TIP_W = 176;
@@ -30,12 +42,11 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
   const fmtTick = step < 60 ? fmtTime : fmtClock;
   const labels = ticks.filter((t) => x(t) > PAD.left + 18 && x(t) < PAD.left + w - 18);
 
-  // Wide slices hold more readings than pixels: keep each pixel's low and high.
+  // Wide slices hold more readings than pixels: keep each pixel's low and high. Silent
+  // spells longer than that break the line instead of being bridged.
   const buckets = Math.max(1, w);
-  const path = (pts) =>
-    decimate(pts, start, end, buckets)
-      .map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`)
-      .join("");
+  const gap = Math.max(SILENT_AFTER_S, (2.5 * span) / buckets);
+  const path = (pts) => linePath(decimate(pts, start, end, buckets), x, y, gap);
   const selected = visible.find((d) => d.id === selectedId);
   const others = visible.filter((d) => d.id !== selectedId);
 
