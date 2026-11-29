@@ -1,6 +1,24 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { fmtChange, fmtTime, shortId } from "../lib/telemetry";
 
+/**
+ * Change since each recent row's previous reading from the same device. Only the rows on
+ * screen are looked up (walking back from each), so this costs a few rows, not the history.
+ */
+function recentChanges(readings, count) {
+  const out = new Map();
+  for (let i = readings.length - 1; i >= Math.max(0, readings.length - count); i--) {
+    const r = readings[i];
+    for (let j = i - 1; j >= 0; j--) {
+      if (readings[j].device === r.device) {
+        out.set(keyOf(r), r.score - readings[j].score);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 const ROWS = 5;
 // Rows already on screen move: a soft in-out. Arrivals enter: a strong ease-out.
 const MOVE = { duration: 340, easing: "cubic-bezier(0.65, 0, 0.35, 1)" };
@@ -16,15 +34,7 @@ export default function HeartbeatLog({ readings }) {
   // One extra row sits just below the clip so the oldest one has somewhere to go.
   const recent = readings.slice(-(ROWS + 1)).reverse();
 
-  const changeOf = useMemo(() => {
-    const last = new Map();
-    const out = new Map();
-    for (const r of readings) {
-      if (last.has(r.device)) out.set(keyOf(r), r.score - last.get(r.device));
-      last.set(r.device, r.score);
-    }
-    return out;
-  }, [readings]);
+  const changeOf = useMemo(() => recentChanges(readings, ROWS + 1), [readings]);
 
   const clipRef = useRef(null);
   const rowEls = useRef(new Map());

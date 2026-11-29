@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, maxOf, parseLogs } from "./telemetry.js";
+import { appendLogs, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
 
 const row = (device, timestamp, score) => ({ device, timestamp, payload: JSON.stringify({ device, score }) });
 
@@ -48,5 +48,35 @@ describe("parseLogs / appendLogs", () => {
     assert.equal(shrunk.readings[0].t, 9000);
     const sameLength = appendLogs(before, log(["device-0"], 20, 9000));
     assert.equal(sameLength.readings[0].t, 9000);
+  });
+});
+
+describe("binary-search helpers match the linear versions", () => {
+  const rows = parseLogs(log(["device-0"], 200)).filter((_, i) => i % 3); // uneven spacing
+  const linearSlice = (start, end) => {
+    const i = rows.findIndex((r) => r.t >= start);
+    if (i === -1) return rows.length ? [rows.at(-1)] : [];
+    let j = rows.findIndex((r) => r.t > end);
+    if (j === -1) j = rows.length;
+    return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
+  };
+  const linearNear = (t, tol) => {
+    let best = null;
+    for (const r of rows) {
+      const d = Math.abs(r.t - t);
+      if (d <= tol && (!best || d < Math.abs(best.t - t))) best = r;
+      if (r.t > t + tol) break;
+    }
+    return best;
+  };
+
+  it("sliceRows", () => {
+    for (const [s, e] of [[0, 500], [1100, 1400], [1990, 3000], [5000, 6000], [1000, 1000]]) {
+      assert.deepEqual(sliceRows(rows, s, e), linearSlice(s, e), `slice ${s}-${e}`);
+    }
+  });
+
+  it("readingNear", () => {
+    for (let t = 990; t < 2010; t += 3.7) assert.deepEqual(readingNear(rows, t, 4), linearNear(t, 4), `t=${t}`);
   });
 });
