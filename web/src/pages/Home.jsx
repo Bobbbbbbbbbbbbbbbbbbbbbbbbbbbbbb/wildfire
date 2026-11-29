@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
@@ -315,81 +316,93 @@ export default function Home() {
         <Skeleton />
       ) : (
         <div className="grid">
-          <Kpis summary={summary} />
+          <ErrorBoundary name="Key figures" wide>
+            <Kpis summary={summary} />
+          </ErrorBoundary>
 
-          <section className="panel chart-panel" aria-labelledby="chart-title">
-            <header className="panel-head">
-              <h2 id="chart-title">{sliceTitle}</h2>
-              <div className="legend" aria-hidden="true">
-                <span className="legend-item">
-                  <span className="swatch swatch-selected" />
-                  <span className="mono">{selected?.short ?? "—"}</span>
-                </span>
-                <span className="legend-item">
-                  <span className="swatch swatch-other" />
-                  Other devices
-                </span>
-                <span className="legend-item">
-                  <span className="swatch swatch-ref" />
-                  Alert level
-                </span>
-              </div>
-            </header>
-            <RiskChart
-              devices={summary.devices}
-              selectedId={selectedId}
-              start={slice.start}
-              end={slice.end}
-              height={208}
-            />
-            <div className="slice-block">
-              <TimeSlice
+          <ErrorBoundary name="Risk chart">
+            <section className="panel chart-panel" aria-labelledby="chart-title">
+              <header className="panel-head">
+                <h2 id="chart-title">{sliceTitle}</h2>
+                <div className="legend" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="swatch swatch-selected" />
+                    <span className="mono">{selected?.short ?? "—"}</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-other" />
+                    Other devices
+                  </span>
+                  <span className="legend-item">
+                    <span className="swatch swatch-ref" />
+                    Alert level
+                  </span>
+                </div>
+              </header>
+              <RiskChart
                 devices={summary.devices}
                 selectedId={selectedId}
-                from={from}
-                to={now}
                 start={slice.start}
                 end={slice.end}
-                onChange={slice.setRange}
+                height={208}
               />
-              <div className="slice-bar">
-                <span className="slice-range num">
-                  {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
-                </span>
-                <div className="slice-actions">
-                  {!slice.isDefault && (
-                    <button type="button" className="text-action" onClick={slice.reset}>
-                      Back to last {fmtSpanWords(WINDOW_S)}
+              <div className="slice-block">
+                <TimeSlice
+                  devices={summary.devices}
+                  selectedId={selectedId}
+                  from={from}
+                  to={now}
+                  start={slice.start}
+                  end={slice.end}
+                  onChange={slice.setRange}
+                />
+                <div className="slice-bar">
+                  <span className="slice-range num">
+                    {fmtTime(from)} – {fmtTime(now)} · showing {fmtSpan(slice.end - slice.start)}
+                  </span>
+                  <div className="slice-actions">
+                    {!slice.isDefault && (
+                      <button type="button" className="text-action" onClick={slice.reset}>
+                        Back to last {fmtSpanWords(WINDOW_S)}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button button-sm lock"
+                      aria-pressed={slice.locked}
+                      onClick={slice.toggleLock}
+                      title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
+                    >
+                      <LockIcon locked={slice.locked} />
+                      <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="button button-sm lock"
-                    aria-pressed={slice.locked}
-                    onClick={slice.toggleLock}
-                    title={slice.locked ? "The slice stays at these times" : "The slice moves with live data"}
-                  >
-                    <LockIcon locked={slice.locked} />
-                    <span className="lock-label">{slice.locked ? "Slice locked" : "Lock slice"}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+          </ErrorBoundary>
 
-          <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
-          <LocationPanel
-            locations={locations}
-            error={locError}
-            selectedId={selectedId}
-            selectedGateway={pickedGateway}
-            silentIds={silentIds}
-            onSelect={setPicked}
-            onCheck={checkLocation}
-            checking={checking}
-          />
-          <HeartbeatLog readings={readings} />
-          <Feed />
+          <ErrorBoundary name="Devices">
+            <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Network location" wide>
+            <LocationPanel
+              locations={locations}
+              error={locError}
+              selectedId={selectedId}
+              selectedGateway={pickedGateway}
+              silentIds={silentIds}
+              onSelect={setPicked}
+              onCheck={checkLocation}
+              checking={checking}
+            />
+          </ErrorBoundary>
+          <ErrorBoundary name="Latest heartbeats">
+            <HeartbeatLog readings={readings} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Feed">
+            <Feed />
+          </ErrorBoundary>
         </div>
       )}
     </main>
