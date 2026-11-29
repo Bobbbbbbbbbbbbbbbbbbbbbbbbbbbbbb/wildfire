@@ -16,8 +16,10 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
 
   const span = Math.max(1, end - start);
   const visible = devices.map((d) => ({ ...d, pts: sliceRows(d.rows, start, end) })).filter((d) => d.pts.length);
-  const inWindow = visible.flatMap((d) => d.pts.filter((p) => p.t >= start && p.t <= end).map((p) => p.score));
-  const { top, values } = niceScale(Math.max(ALERT_SCORE, ...inWindow));
+  // A loop, not Math.max(...scores): a slice over the whole history can hold too many values to spread.
+  let peak = ALERT_SCORE;
+  for (const d of visible) for (const p of d.pts) if (p.t >= start && p.t <= end && p.score > peak) peak = p.score;
+  const { top, values } = niceScale(peak);
 
   const w = Math.max(0, width - PAD.left - PAD.right);
   const h = height - PAD.top - PAD.bottom;
