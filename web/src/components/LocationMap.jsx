@@ -59,7 +59,14 @@ function FitAreas({ corners: next }) {
 const GATEWAY_ICON = {
   idle: L.divIcon({ className: "gw-icon", iconSize: [12, 12] }),
   active: L.divIcon({ className: "gw-icon is-active", iconSize: [14, 14] }),
+  dark: L.divIcon({ className: "gw-icon is-dark", iconSize: [12, 12] }),
+  darkActive: L.divIcon({ className: "gw-icon is-dark is-active", iconSize: [14, 14] }),
 };
+
+function gatewayIcon(active, dark) {
+  if (dark) return active ? GATEWAY_ICON.darkActive : GATEWAY_ICON.dark;
+  return active ? GATEWAY_ICON.active : GATEWAY_ICON.idle;
+}
 
 const ll = (p) => [p.latitude, p.longitude];
 
@@ -77,7 +84,7 @@ function AreaShape({ area, pathOptions }) {
  * to the gateway they relay through. The selected sensor and its gateway take the data
  * hue (or a picked gateway on its own); a silent sensor is faded with a dashed link.
  */
-export default function LocationMap({ locations, selectedId, activeGateway, silentIds, onSelect }) {
+export default function LocationMap({ locations, selectedId, activeGateway, silentIds, darkIds = new Set(), onSelect }) {
   const gateways = useMemo(() => locations.filter((l) => l.kind === "gateway"), [locations]);
   const sensors = useMemo(() => locations.filter((l) => l.kind === "sensor" && l.position), [locations]);
   const gatewayAt = useMemo(() => Object.fromEntries(gateways.map((g) => [g.device, g.position])), [gateways]);
@@ -163,13 +170,14 @@ export default function LocationMap({ locations, selectedId, activeGateway, sile
           <Marker
             key={g.device}
             position={ll(g.position)}
-            icon={g.device === activeGateway ? GATEWAY_ICON.active : GATEWAY_ICON.idle}
+            icon={gatewayIcon(g.device === activeGateway, darkIds.has(g.device))}
             keyboard={false}
             eventHandlers={{ click: () => onSelect(g.device) }}
           >
             <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
               {g.device}
               {g.status === "located" ? "" : ` · ${g.error?.status ?? "no fix"}`}
+              {darkIds.has(g.device) ? " · sensors silent" : ""}
             </Tooltip>
           </Marker>
         ))}

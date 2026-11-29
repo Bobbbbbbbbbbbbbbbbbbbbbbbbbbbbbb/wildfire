@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
+import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows, summarize } from "./telemetry.js";
 
 const row = (device, timestamp, score) => ({ device, timestamp, payload: JSON.stringify({ device, score }) });
 
@@ -111,5 +111,22 @@ describe("linePath", () => {
     ];
     const d = linePath(pts, (t) => t, (v) => v, 15);
     assert.equal(d, "M0.0,1.0L5.0,2.0M40.0,3.0L45.0,4.0");
+  });
+});
+
+describe("summarize", () => {
+  const readings = parseLogs([...log(["device-0", "device-1"], 30, 1000), row("device-2", 1010, 70)]);
+  const now = 1000 + 29 * 5 + 2;
+  const s = summarize(readings, now, { alertLevel: 50, silentAfter: 15 });
+
+  it("splits reporting and silent devices", () => {
+    assert.deepEqual(s.live.map((d) => d.id).sort(), ["device-0", "device-1"]);
+    assert.deepEqual(s.silent.map((d) => d.id), ["device-2"]);
+    assert.equal(s.above.length, s.live.filter((d) => d.score >= 50).length);
+  });
+
+  it("counts the last minute and knows the newest reading", () => {
+    assert.equal(s.lastMinute, readings.filter((r) => r.t > now - 60).length);
+    assert.equal(s.newest, readings.at(-1).t);
   });
 });

@@ -775,6 +775,14 @@ h1 {
 .map .gw-icon.is-active {
   background: var(--data);
 }
+/* Every sensor behind it is silent: hollow, with the negative edge. */
+.map .gw-icon.is-dark {
+  background: var(--surface);
+  border-color: var(--negative);
+}
+.map .gw-icon.is-dark.is-active {
+  box-shadow: 0 0 0 2px var(--data);
+}
 .map .leaflet-tooltip.map-label-gw {
   color: var(--muted);
 }
@@ -900,6 +908,18 @@ h1 {
 }
 .loc-checked .text-action {
   font-size: 12px;
+}
+.loc-health {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.loc-health.is-dark {
+  color: var(--pill-negative-ink);
 }
 .loc-checked .text-action:disabled {
   color: var(--faint);
