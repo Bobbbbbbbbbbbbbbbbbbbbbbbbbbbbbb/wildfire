@@ -9,6 +9,10 @@ app = Flask(__name__)
 def get_logs():
     return jsonify(logic.logs)
 
+@app.route("/outages", methods=["GET"])
+def get_outages():
+    return jsonify(logic.outages)
+
 
 @app.route("/locations", methods=["GET"])
 def get_locations():
