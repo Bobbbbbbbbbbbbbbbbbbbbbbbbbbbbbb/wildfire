@@ -1,5 +1,6 @@
-// The mesh as GET /locations describes it: gateways, the sensors that relay through each,
-// and so which device names are registered at all.
+// The mesh as the backend describes it. GET /locations gives the gateways, the sensors that
+// relay through each, and so which device names are registered at all; GET /meshes gives
+// each mesh's state (backend/logic.py).
 
 /** Gateways, and the set of registered sensor names (null until the gateways are known). */
 export function meshFrom(locations) {
@@ -33,18 +34,14 @@ export function splitByRegistry(readings, registry) {
   return { accepted, unregistered: [...strangers.values()] };
 }
 
-/**
- * Gateways that have gone dark: at least two of their sensors have reported before and
- * none is reporting now. Sensors failing all at once points at the gateway or its uplink.
- */
-export function darkGateways(gateways, devices) {
-  const byId = new Map(devices.map((d) => [d.id, d]));
-  const out = [];
-  for (const g of gateways) {
-    const heard = (g.sensors ?? []).map((id) => byId.get(id)).filter(Boolean);
-    if (heard.length >= 2 && heard.every((d) => d.silent)) {
-      out.push({ gateway: g.device, site: g.site, sensors: heard.map((d) => d.id) });
-    }
-  }
-  return out;
-}
+// How the backend's mesh classification reads on screen.
+// "ok" is the only calm state; the three problem states share the alert pill.
+export const MESH_STATES = {
+  ok: { label: "OK", pill: "pill-neutral", short: "" },
+  waiting: { label: "Waiting", pill: "pill-neutral", short: "waiting" },
+  "sensor-fault": { label: "Sensor fault", pill: "pill-negative", short: "sensor fault" },
+  "sensors-lost": { label: "Sensors lost", pill: "pill-negative", short: "sensors lost" },
+  "mesh-outage": { label: "Mesh outage", pill: "pill-negative", short: "mesh outage" },
+};
+
+export const meshState = (classification) => MESH_STATES[classification] ?? MESH_STATES.waiting;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { darkGateways, meshFrom, splitByRegistry } from "./mesh.js";
+import { meshFrom, meshState, splitByRegistry } from "./mesh.js";
 
 const locations = [
   { kind: "gateway", device: "gateway-0", site: "NW", sensors: ["device-0", "device-1", "device-2"] },
@@ -38,17 +38,10 @@ describe("splitByRegistry", () => {
   });
 });
 
-describe("darkGateways", () => {
-  const { gateways } = meshFrom(locations);
-  const device = (id, silent) => ({ id, silent });
-
-  it("flags a gateway when every heard sensor is silent", () => {
-    const dark = darkGateways(gateways, [device("device-0", false), device("device-6", true), device("device-7", true)]);
-    assert.deepEqual(dark, [{ gateway: "gateway-2", site: "SE", sensors: ["device-6", "device-7"] }]);
-  });
-
-  it("needs at least two heard sensors and none reporting", () => {
-    assert.deepEqual(darkGateways(gateways, [device("device-6", true)]), []);
-    assert.deepEqual(darkGateways(gateways, [device("device-0", true), device("device-1", false)]), []);
+describe("meshState", () => {
+  it("reads the backend's classification, and treats an unknown one as waiting", () => {
+    assert.equal(meshState("mesh-outage").label, "Mesh outage");
+    assert.equal(meshState("sensors-lost").pill, "pill-negative");
+    assert.equal(meshState(undefined).label, "Waiting");
   });
 });

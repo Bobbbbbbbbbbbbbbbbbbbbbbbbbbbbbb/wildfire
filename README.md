@@ -1,10 +1,13 @@
 # Wildfire IoT
 
-Devices -> MQTT Broker (Mosquitto) -> Backend -> Dashboard
+Devices -> (local mesh) -> Gateway -> MQTT Broker (Mosquitto) -> Backend -> Dashboard
 
-LoRa sensors send a heartbeat with a risk score through their gateway; only gateways carry
-SIMs. The backend keeps the heartbeat log, notices sensors that go silent, and asks the
-network (Telstra Location Retrieval, mocked by default) where their gateway is.
+Each location (postcode) has one mesh: its sensors and the gateway that carries them.
+Sensors never touch MQTT; they send their heartbeat (air quality and the sensor's own fire
+alert) to their gateway, which publishes it for them. Only gateways carry SIMs.
+`topology.json` says which sensors belong to which gateway. The backend keeps the heartbeat
+log, tells a sensor fault from a gateway outage (`GET /meshes`), and asks the network
+(Telstra Location Retrieval, mocked by default) where a gateway is.
 
 ## Run it
 

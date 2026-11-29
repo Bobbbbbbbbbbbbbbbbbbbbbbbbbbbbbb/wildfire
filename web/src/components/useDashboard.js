@@ -4,13 +4,14 @@ import { computeAlerts, severityRank } from "../lib/alerts";
 import { createClock } from "../lib/clock";
 import { dangerFor } from "../lib/feeds";
 import { boundsAround, distanceM, distanceToGeometry } from "../lib/geo";
-import { darkGateways, meshFrom, splitByRegistry } from "../lib/mesh";
+import { meshFrom, splitByRegistry } from "../lib/mesh";
 import { DEFAULT_RULES, sanitizeRules } from "../lib/rules";
 import { SILENT_AFTER_S, heartbeatInterval, summarize } from "../lib/telemetry";
 import useAlertState, { statusOf } from "./useAlertState";
 import useFeeds from "./useFeeds";
 import useHeartbeats from "./useHeartbeats";
 import useLocations from "./useLocations";
+import useMeshes from "./useMeshes";
 import useNotifications, { useTitle } from "./useNotifications";
 import useStoredState from "./useStoredState";
 
@@ -45,6 +46,7 @@ export default function useDashboard() {
 
   const data = useHeartbeats(paused, clock);
   const locations = useLocations(paused, clock);
+  const { meshes, widerOutage, meshesDown } = useMeshes(paused, clock);
   const { now } = data;
 
   const mesh = useMemo(() => meshFrom(locations.locations), [locations.locations]);
@@ -52,7 +54,7 @@ export default function useDashboard() {
     () => splitByRegistry(data.readings ?? [], mesh.registry),
     [data.readings, mesh.registry]
   );
-  const summary = useMemo(() => summarize(readings, now, { alertLevel: rules.alertLevel }), [readings, now, rules.alertLevel]);
+  const summary = useMemo(() => summarize(readings, now), [readings, now]);
   const interval = useMemo(() => heartbeatInterval(summary.live), [summary]);
 
   // The backend answers but nothing has reported for longer than the silence threshold:
@@ -62,11 +64,13 @@ export default function useDashboard() {
       ? { since: summary.newest, age: now - summary.newest }
       : null;
   const isStalled = stalled !== null;
-  const dark = useMemo(
-    () => (isStalled ? [] : darkGateways(mesh.gateways, summary.devices)),
-    [isStalled, mesh.gateways, summary]
+  // Meshes none of whose sensors is heard, as the backend classifies them (GET /meshes).
+  // While the whole feed is stalled, that says more about the backend than about any mesh.
+  const cutOff = useMemo(
+    () => (isStalled ? [] : meshes.filter((m) => m.classification === "sensors-lost" || m.classification === "mesh-outage")),
+    [isStalled, meshes]
   );
-  const darkIds = useMemo(() => new Set(dark.map((g) => g.gateway)), [dark]);
+  const darkIds = useMemo(() => new Set(cutOff.map((m) => m.gateway.id)), [cutOff]);
 
   // Outside data around the mesh: fetched for whichever radius is wider, the map's or the alerts'.
   const meshPoints = useMemo(
@@ -135,8 +139,11 @@ export default function useDashboard() {
     readings,
     unregistered,
     interval,
-    dark,
+    cutOff,
     darkIds,
+    meshes,
+    widerOutage,
+    meshesDown,
     mesh,
     locations,
     rules,
