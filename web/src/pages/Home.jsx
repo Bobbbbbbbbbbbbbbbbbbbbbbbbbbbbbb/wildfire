@@ -8,6 +8,7 @@ import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import useHeartbeats from "../components/useHeartbeats";
 import useLocations from "../components/useLocations";
 import useMeshes from "../components/useMeshes";
+import { createClock } from "../lib/clock";
 import {
   SILENT_AFTER_S,
   WINDOW_S,
@@ -298,9 +299,10 @@ function Skeleton() {
 }
 
 export default function Home() {
+  const [clock] = useState(createClock);
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
-  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused);
+  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
 
   const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
@@ -310,8 +312,8 @@ export default function Home() {
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
-  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
+  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
