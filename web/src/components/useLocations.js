@@ -9,7 +9,7 @@ const byDevice = (a, b) => a.device.localeCompare(b.device, undefined, { numeric
  * Polls GET /locations: each device's latest network location or error, one request at a
  * time. check(device) asks the backend to locate one device now and merges the answer in.
  */
-export default function useLocations(paused) {
+export default function useLocations(paused, clock) {
   const [locations, setLocations] = useState([]);
   const [error, setError] = useState(false);
   const [checking, setChecking] = useState(() => new Set());
@@ -18,9 +18,11 @@ export default function useLocations(paused) {
     if (paused) return;
     return startPolling(
       async (signal) => {
+        const sent = Date.now();
         try {
           const r = await fetch("/api/locations", { signal, cache: "no-store" });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          clock?.observe(r.headers.get("Date"), sent, Date.now());
           const data = await r.json();
           setLocations(data.sort(byDevice));
           setError(false);
@@ -30,7 +32,7 @@ export default function useLocations(paused) {
       },
       { minMs: POLL_MS },
     );
-  }, [paused]);
+  }, [paused, clock]);
 
   const check = useCallback((device) => {
     setChecking((s) => new Set(s).add(device));
