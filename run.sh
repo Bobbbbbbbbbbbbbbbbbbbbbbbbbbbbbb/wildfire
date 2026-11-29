@@ -19,8 +19,14 @@ minikube image load wildfire-web
 
 kubectl apply -f wildfire.yaml
 
+# Images are rebuilt under the same tag, so restart everything to pick them up. The
+# detectors are a StatefulSet, which "rollout restart deploy" doesn't cover.
 kubectl rollout restart deploy
-kubectl rollout status deploy
+kubectl rollout restart statefulset/device
+for workload in deploy/mosquitto deploy/backend deploy/web statefulset/device; do
+  kubectl rollout status "$workload"
+done
 
+echo "Dashboard: http://localhost:8000"
 kubectl port-forward svc/web 8000:80
 
