@@ -1,5 +1,6 @@
 """A simulated wildfire sensor. Each heartbeat follows the payload of Dryad Silvanet's
-MQTT sensor feed (docs.dryad.app, "MQTT Sensor Data Integration").
+MQTT sensor feed (docs.dryad.app, "MQTT Sensor Data Integration"). The sensor sends it to
+its mesh gateway over a radio-link stand-in (UDP); the gateway publishes it to MQTT.
 
 Air quality is an IAQ value (Bosch scale, higher is worse). It wanders around the
 sensor's own clean-air level unless smoke is simulated, then rises steeply.
@@ -12,9 +13,7 @@ Simulate smoke on some sensors with SMOKE_DEVICES=device-4,device-5 and
 SMOKE_AT=<seconds after start>.
 """
 import datetime, json, os, random, signal, socket, sys, time
-import paho.mqtt.client as mqtt
 
-HOST = os.environ.get("BROKER_HOST", "localhost")
 ID = os.environ.get("DEVICE_ID") or socket.gethostname()
 EVERY = float(os.environ.get("HEARTBEAT", "5"))
 SMOKE = ID in os.environ.get("SMOKE_DEVICES", "").split(",")
@@ -24,43 +23,30 @@ DRAIN_PER_MIN = float(os.environ.get("BATTERY_DRAIN", "0.1"))  # % per minute
 SITE_ID = "6f1c2a7e-3b9d-4c55-9a1e-0d7b8e4f2c10"  # Mt Disappointment site
 APP_ID = "wildfire-iot"
 
-# Install positions, recorded when each sensor was mounted (sensors have no GPS).
-INSTALLED_AT = {
-    "device-0": (-37.401383, 145.102756),
-    "device-1": (-37.404347, 145.102078),
-    "device-2": (-37.403359, 145.106375),
-    "device-3": (-37.420473, 145.131583),
-    "device-4": (-37.423617, 145.131018),
-    "device-5": (-37.421820, 145.127399),
-    "device-6": (-37.439563, 145.157470),
-    "device-7": (-37.442527, 145.154982),
-}
+TOPOLOGY = os.environ.get("TOPOLOGY_FILE", "/etc/wildfire/topology.json")
+GATEWAY_PORT = int(os.environ.get("GATEWAY_PORT", "9000"))
+
+# Which mesh (location) this sensor belongs to, and its install position, come from
+# topology.json. Sensors have no GPS: the position is recorded when each one is mounted.
+with open(TOPOLOGY) as f:
+    _meshes = json.load(f)["meshes"]
+MESH_ID, MESH, SENSOR = next(
+    ((k, m, s) for k, m in _meshes.items() for s in m["sensors"] if s["id"] == ID),
+    (None, None, None),
+)
+if SENSOR is None:
+    sys.exit(f"{ID} is not a sensor in {TOPOLOGY}")
+GATEWAY_HOST = os.environ.get("GATEWAY_HOST") or MESH["gateway"]["id"]  # the gateway's Service name
 
 CALIBRATION_READINGS = 12  # one minute at 5 s
 ALERT_ABOVE_BASELINE = 50  # IAQ points
 ALERT_READINGS = 4  # Silvanet looks at the last four scans
 
-DEVICE_LOCATIONS = [
-    {
-        "state":"VIC",
-        "suburb":"footscray",
-        "postcode":"3011"
-    },
-    {
-        "state":"SA",
-        "suburb":"prospect",
-        "postcode":"5082"
-    }
-]
-
-# Random chosen location for the device
-DEVICE_CHOSEN_LOCATION = random.choice(DEVICE_LOCATIONS)
-
-c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=ID)
-c.will_set(f"devices/{ID}/status", "offline", qos=1, retain=True)
-c.on_connect = lambda c, u, f, rc, p: c.publish(f"devices/{ID}/status", "online", qos=1, retain=True)
-c.connect_async(HOST, 1883, keepalive=10)
-c.loop_start()
+# The radio link to the mesh gateway. LoRa is a concept here, stood in for by UDP:
+# one fire-and-forget datagram per heartbeat, no connection, no acknowledgement. The
+# sensor never talks to MQTT; the gateway does that on its behalf. (Sensors in a mesh
+# could also relay for each other over LoRa; that is not simulated.)
+radio = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 
@@ -69,7 +55,7 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-lat, lon = INSTALLED_AT.get(ID, (None, None))
+lat, lon = SENSOR["latitude"], SENSOR["longitude"]
 clean_air = random.uniform(30, 60)  # this spot's normal IAQ
 air = clean_air
 temperature = random.uniform(18, 24)
@@ -98,7 +84,7 @@ while True:
     recent = history[-ALERT_READINGS:]
     fire = baseline is not None and all(a > baseline + ALERT_ABOVE_BASELINE for a in recent)
 
-    c.publish(f"devices/{ID}/hb", json.dumps({
+    heartbeat = json.dumps({
         "siteId": SITE_ID,
         "applicationNSId": APP_ID,
         "sensorNSId": ID,
@@ -111,5 +97,9 @@ while True:
         "longitude": lon,
         "batteryPct": round(battery),
         "airQuality": round(air, 1),
-    }))
+    }).encode()
+    try:
+        radio.sendto(heartbeat, (GATEWAY_HOST, GATEWAY_PORT))
+    except OSError as e:  # gateway down or unresolvable: the packet is simply lost
+        print("no link to", GATEWAY_HOST, e, flush=True)
     time.sleep(EVERY)

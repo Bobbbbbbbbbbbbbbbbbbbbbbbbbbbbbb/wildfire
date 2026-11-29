@@ -61,8 +61,116 @@ spec:
             - { name: TELSTRA_CHECK_INTERVAL, value: "30" }
             - { name: TELSTRA_API_TOKEN, value: "bvAy0j6GxCSAxSGM9sCAWki1y4zv" }
 ---
-# A StatefulSet gives each detector a stable name (device-0, device-1, ...),
-# which backend/location.py maps to that detector's SIM.
+# One gateway per mesh (postcode), listed in topology.json. Each hears its sensors
+# over the radio-link stand-in (UDP) and publishes to Mosquitto on their behalf.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-0
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-0 }
+  template:
+    metadata:
+      labels: { app: gateway-0 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-0 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-0
+spec:
+  selector: { app: gateway-0 }
+  ports: [{ port: 9000, protocol: UDP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-1
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-1 }
+  template:
+    metadata:
+      labels: { app: gateway-1 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-1 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-1
+spec:
+  selector: { app: gateway-1 }
+  ports: [{ port: 9000, protocol: UDP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-2 }
+  template:
+    metadata:
+      labels: { app: gateway-2 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-2 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-2
+spec:
+  selector: { app: gateway-2 }
+  ports: [{ port: 9000, protocol: UDP }]
+---
+# A StatefulSet gives each detector a stable name (device-0, device-1, ...).
+# topology.json says which mesh (postcode) each belongs to, and so which gateway
+# it sends to. Sensors never talk to MQTT; their mesh gateway does.
 apiVersion: v1
 kind: Service
 metadata:
@@ -90,12 +198,16 @@ spec:
           image: wildfire-device
           imagePullPolicy: Never
           command: ["python", "device.py"]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
           env:
-            - { name: BROKER_HOST, value: mosquitto }
             # Test fire: smoke builds up on these sensors this many seconds after they start.
             # Set SMOKE_DEVICES to "" to turn it off.
             - { name: SMOKE_DEVICES, value: device-4 }
             - { name: SMOKE_AT, value: "60" }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
 ---
 apiVersion: v1
 kind: Service
