@@ -1144,11 +1144,27 @@ h1 {
   flex: none;
 }
 
+.danger-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: -8px 0 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.danger-strip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.danger-strip.is-raised strong {
+  color: var(--pill-negative-ink);
+}
+
 .alerts-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-areas:
-    "history queue"
+    "situation queue"
     "history side";
   gap: var(--gap);
   align-items: start;
@@ -1156,6 +1172,16 @@ h1 {
 .alerts-grid > .queue,
 .alerts-grid > .panel-error:nth-child(1) {
   grid-area: queue;
+}
+/* The map grows to the height of the alert queue beside it, rather than leaving a gap. */
+.alerts-grid > .situation {
+  grid-area: situation;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.situation .map {
+  flex: 1;
 }
 .alerts-grid > .history {
   grid-area: history;
@@ -1359,6 +1385,106 @@ h1 {
   margin: 2px 0 0;
 }
 
+/* Situation map */
+.situation .map-canvas {
+  min-height: 520px;
+}
+.map .hs-icon,
+.map .map-text {
+  background: none;
+  border: 0;
+}
+.map .map-text span {
+  display: inline-block;
+  transform: translate(10px, -50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(7, 13, 26, 0.88);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.map .map-text-strong span {
+  border: 1px solid #f5f7fb;
+  font-weight: 600;
+}
+.map .map-text-warn span {
+  color: var(--warning);
+  transform: translate(-50%, 4px);
+}
+.map .inc-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1.5px solid var(--surface);
+  color: #1a0910;
+  font: 700 11px/1 var(--font);
+}
+.map .inc-emergency {
+  background: #ff6b7d;
+}
+.map .inc-watch-act {
+  background: #f18a59;
+}
+.map .inc-advice {
+  background: #f0b84d;
+}
+.map .inc-incident,
+.map .inc-planned-burn {
+  background: var(--raised);
+  border-color: #c9d3e6;
+  color: var(--text);
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.map-legend .legend-item {
+  gap: 6px;
+}
+.map-legend .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.map-legend .dot-over {
+  box-shadow: 0 0 0 1.5px #f5f7fb;
+}
+.map-legend .dot-silent {
+  border: 1.5px dashed var(--faint);
+}
+.map-legend .square {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.map-legend .badge {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: #1a0910;
+  font: 700 10px/1 var(--font);
+}
+.map-legend .badge-plain {
+  background: var(--raised);
+  border: 1px solid #c9d3e6;
+  color: var(--text);
+}
+.map-legend .arrow {
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* History */
 .table-scroll {
   overflow-x: auto;
@@ -1476,12 +1602,16 @@ h1 {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "queue"
+      "situation"
       "history"
       "side";
   }
   .queue {
     position: static;
     max-height: none;
+  }
+  .situation .map-canvas {
+    min-height: 380px;
   }
 }
 
