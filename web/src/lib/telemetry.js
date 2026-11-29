@@ -2,7 +2,7 @@
 // Every figure on screen is derived here from the rows, never typed separately.
 
 export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic.py)
-export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
+export const ALERT_SCORE = 50; // default alert level; operators can change it on the Alerts tab
 export const WINDOW_S = 300; // chart window: last 5 minutes
 
 /**
