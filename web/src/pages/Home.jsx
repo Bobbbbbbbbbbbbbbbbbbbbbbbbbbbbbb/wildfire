@@ -16,7 +16,6 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
-  parseLogs,
   summarize,
 } from "../lib/telemetry";
 import { meshState } from "../lib/mesh";
@@ -301,9 +300,9 @@ function Skeleton() {
 export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
-  const { raw, error, lastGood, now, retry } = useHeartbeats(paused);
+  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused);
 
-  const readings = useMemo(() => parseLogs(raw), [raw]);
+  const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
@@ -327,7 +326,7 @@ export default function Home() {
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
           <p className="finding">
-            {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
+            {allReadings ? <Finding summary={summary} /> : "Connecting to the backend…"}
             {widerOutage && (
               <>
                 {" "}
@@ -356,7 +355,7 @@ export default function Home() {
         </div>
       </header>
 
-      {raw === null && !error ? (
+      {allReadings === null && !error ? (
         <Skeleton />
       ) : (
         <div className="grid">
