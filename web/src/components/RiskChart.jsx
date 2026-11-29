@@ -1,6 +1,6 @@
 import { useState } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, fmtClock, fmtTime, niceScale, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
+import { ALERT_SCORE, decimate, fmtClock, fmtTime, niceScale, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 36 };
 const TIP_W = 176;
@@ -30,7 +30,12 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
   const fmtTick = step < 60 ? fmtTime : fmtClock;
   const labels = ticks.filter((t) => x(t) > PAD.left + 18 && x(t) < PAD.left + w - 18);
 
-  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`).join("");
+  // Wide slices hold more readings than pixels: keep each pixel's low and high.
+  const buckets = Math.max(1, w);
+  const path = (pts) =>
+    decimate(pts, start, end, buckets)
+      .map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`)
+      .join("");
   const selected = visible.find((d) => d.id === selectedId);
   const others = visible.filter((d) => d.id !== selectedId);
 
