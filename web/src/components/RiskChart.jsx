@@ -1,6 +1,6 @@
 import { useState } from "react";
 import useWidth from "./useWidth";
-import { fmtClock, fmtTime, niceRange, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
+import { decimate, fmtClock, fmtTime, niceRange, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 36 };
 const TIP_W = 176;
@@ -38,14 +38,22 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
   const fmtTick = step < 60 ? fmtTime : fmtClock;
   const labels = ticks.filter((t) => x(t) > PAD.left + 18 && x(t) < PAD.left + w - 18);
 
+  // Wide slices hold more readings than pixels: keep each pixel's low and high.
+  const buckets = Math.max(1, w);
   const at = (p) => `${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`;
-  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${at(p)}`).join("");
-  // Only the stretches leading into an alert reading.
-  const firePath = (pts) =>
-    pts
-      .slice(1)
-      .map((p, i) => (p.fire ? `M${at(pts[i])}L${at(p)}` : ""))
+  const path = (pts) =>
+    decimate(pts, start, end, buckets)
+      .map((p, i) => `${i ? "L" : "M"}${at(p)}`)
       .join("");
+  // Only the stretches leading into a fire-alert reading.
+  const firePath = (pts) => {
+    const kept = decimate(pts, start, end, buckets);
+    let d = "";
+    for (let i = 1; i < kept.length; i++) {
+      if (kept[i].fire) d += `M${at(kept[i - 1])}L${at(kept[i])}`;
+    }
+    return d;
+  };
 
   const selected = visible.find((d) => d.id === selectedId);
   const others = visible.filter((d) => d.id !== selectedId);

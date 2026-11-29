@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
+import { appendLogs, decimate, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
 
 /** A log row as the backend stores it: the sensor's Dryad-style heartbeat, as its gateway relayed it. */
 const row = (device, timestamp, score, fire = false) => ({
@@ -88,5 +88,25 @@ describe("binary-search helpers match the linear versions", () => {
 
   it("readingNear", () => {
     for (let t = 990; t < 2010; t += 3.7) assert.deepEqual(readingNear(rows, t, 4), linearNear(t, 4), `t=${t}`);
+  });
+});
+
+describe("decimate", () => {
+  const rows = parseLogs(log(["device-0"], 20_000));
+  const start = rows[0].t;
+  const end = rows.at(-1).t;
+
+  it("keeps a few points per bucket, the ends, and each bucket's extremes", () => {
+    const out = decimate(rows, start, end, 100);
+    assert.ok(out.length <= 2 * 100 + 2, `${out.length} points`);
+    assert.equal(out[0], rows[0]);
+    assert.equal(out.at(-1), rows.at(-1));
+    assert.equal(maxOf(out.map((r) => r.score)), maxOf(rows.map((r) => r.score)));
+    for (let i = 1; i < out.length; i++) assert.ok(out[i].t >= out[i - 1].t, "stays in time order");
+  });
+
+  it("leaves short series alone", () => {
+    const few = rows.slice(0, 50);
+    assert.equal(decimate(few, start, end, 100), few);
   });
 });

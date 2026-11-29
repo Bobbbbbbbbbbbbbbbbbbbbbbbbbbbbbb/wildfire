@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import useWidth from "./useWidth";
-import { fmtTime, niceScale } from "../lib/telemetry";
+import { decimate, fmtTime, niceScale } from "../lib/telemetry";
 
 export const MIN_SPAN = 15; // seconds: the narrowest slice
 const H = 48;
@@ -23,7 +23,12 @@ export default function TimeSlice({ devices, selectedId, from, to, start, end, o
   for (const d of devices) for (const r of d.rows) if (r.score > peak) peak = r.score;
   const { top } = niceScale(peak, 2);
   const y = (v) => H - 3 - (v / top) * (H - 6);
-  const path = (rows) => rows.map((r, i) => `${i ? "L" : "M"}${x(r.t).toFixed(1)},${y(r.score).toFixed(1)}`).join("");
+  // Hours of history in a few hundred pixels: keep each pixel's low and high.
+  const buckets = Math.max(1, width);
+  const path = (rows) =>
+    decimate(rows, from, to, buckets)
+      .map((r, i) => `${i ? "L" : "M"}${x(r.t).toFixed(1)},${y(r.score).toFixed(1)}`)
+      .join("");
 
   // Keep a moved window whole and inside the history.
   const fit = (s, e) => {
