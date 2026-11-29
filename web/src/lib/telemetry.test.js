@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows, summarize } from "./telemetry.js";
+import {
+  appendLogs,
+  decimate,
+  heartbeatInterval,
+  linePath,
+  maxOf,
+  parseLogs,
+  readingNear,
+  sliceRows,
+  summarize,
+} from "./telemetry.js";
 
 const row = (device, timestamp, score) => ({ device, timestamp, payload: JSON.stringify({ device, score }) });
 
@@ -128,5 +138,9 @@ describe("summarize", () => {
   it("counts the last minute and knows the newest reading", () => {
     assert.equal(s.lastMinute, readings.filter((r) => r.t > now - 60).length);
     assert.equal(s.newest, readings.at(-1).t);
+  });
+
+  it("measures the heartbeat interval from the data", () => {
+    assert.equal(heartbeatInterval(s.live), 5);
   });
 });
