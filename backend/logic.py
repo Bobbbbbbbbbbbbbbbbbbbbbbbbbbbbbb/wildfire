@@ -1,8 +1,9 @@
-import os, time
+import json, os, time
 import uuid
 import requests
 import paho.mqtt.client as mqtt
 import location
+import topology
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
 MISSED_AFTER = float(os.environ.get("MISSED_AFTER", "15"))
@@ -13,19 +14,10 @@ TELSTRA_CHECK_INTERVAL = float(os.environ.get("TELSTRA_CHECK_INTERVAL", "3600"))
 if TELSTRA_CHECK_INTERVAL <= 0:
     raise ValueError("TELSTRA_CHECK_INTERVAL must be greater than zero")
 
-# If we plant the devices in certain areas, we must know the location and have data of it
-# This is for checking outages in a list of areas where devices are planted
+# One mesh per postcode
 DEVICE_LOCATIONS = [
-    {
-        "state":"VIC",
-        "suburb":"footscray",
-        "postcode":"3011"
-    },
-    {
-        "state":"SA",
-        "suburb":"prospect",
-        "postcode":"5082"
-    }
+    {"state": m["state"], "suburb": m["suburb"], "postcode": m["postcode"]}
+    for m in topology.MESHES.values()
 ]
 
 # Base URL for calling the API
@@ -37,6 +29,8 @@ TELSTRA_BASE_URL = (
 last_seen, missed = {}, set()
 logs = []
 outages = {}
+gateways = {}    # gateway: {"status": "online"/"offline"/None, "seen": time, "heard": sensors it listens to}
+mesh_state = {}  # postcode: last classification
 
 
 # Periodically check telstra's network availability API to check for any outages
@@ -93,8 +87,25 @@ def telstra_check_loop():
             print("Telstra API check failed:", exc)
         time.sleep(TELSTRA_CHECK_INTERVAL)
 
+def on_gateway(gw, kind, payload):
+    g = gateways.setdefault(gw, {"status": None, "seen": None, "heard": None})
+    g["seen"] = time.time()
+    if kind == "status":
+        g["status"] = payload
+        print("gateway", gw, payload)
+    elif kind == "hb":
+        g["status"] = "online"
+        try:
+            g["heard"] = json.loads(payload)["sensorsHeard"]
+        except (ValueError, KeyError, TypeError):
+            pass
+
+
 def on_message(c, u, msg):
-    _, dev, kind = msg.topic.split("/")
+    root, dev, kind = msg.topic.split("/")
+    if root == "gateways":
+        on_gateway(dev, kind, msg.payload.decode())
+        return
     if kind == "hb":
         payload = msg.payload.decode()
         location.set_position(dev, payload)
@@ -115,20 +126,112 @@ def on_message(c, u, msg):
             missed.discard(dev)
             print("RECOVERED", dev)
     else:
+        # A sensor's retained status is not used: after its gateway dies it stays
+        # "online". Sensor state comes from heartbeat age, see classify().
         print("status", dev, msg.payload.decode())
+
+
+# --- Mesh state -------------------------------------------------------------------
+#
+# A silent sensor means different things depending on what else is silent:
+#   sensor-fault  some sensors silent, the gateway still hears the rest
+#   sensors-lost  every sensor silent but the gateway is up: the area, not the link
+#   mesh-outage   the gateway itself is down (or unreachable): one cluster cut off
+# Several meshes in mesh-outage at once is a wider outage.
+
+def sensor_state(dev, now):
+    t = last_seen.get(dev)
+    if t is None:
+        return "waiting"
+    return "reporting" if now - t <= MISSED_AFTER else "silent"
+
+
+def gateway_state(gw, now):
+    g = gateways.get(gw)
+    if not g or g["seen"] is None:
+        return "unknown"
+    if g["status"] == "offline" or now - g["seen"] > MISSED_AFTER:
+        return "down"
+    return "up"
+
+
+def classify(mesh, now):
+    states = [sensor_state(s["id"], now) for s in mesh["sensors"]]
+    gw = gateway_state(mesh["gateway"]["id"], now)
+    if gw == "down":
+        return "mesh-outage"
+    if all(st == "waiting" for st in states):
+        return "waiting"
+    silent = states.count("silent")
+    if silent == len(states):
+        return "sensors-lost"
+    return "sensor-fault" if silent else "ok"
+
+
+def mesh_snapshot(now=None):
+    """Every mesh with its gateway, sensors, classification and Telstra outage, for GET /meshes."""
+    now = now or time.time()
+    meshes = []
+    for pc, m in topology.MESHES.items():
+        gw_id = m["gateway"]["id"]
+        g = gateways.get(gw_id) or {}
+        meshes.append({
+            "postcode": pc,
+            "name": m["name"],
+            "suburb": m["suburb"],
+            "state": m["state"],
+            "label": topology.label(m),
+            "classification": classify(m, now),
+            "gateway": {
+                "id": gw_id,
+                "state": gateway_state(gw_id, now),
+                "lastSeen": g.get("seen"),
+                "sensorsHeard": g.get("heard"),
+            },
+            "sensors": [
+                {"id": s["id"], "state": sensor_state(s["id"], now), "lastSeen": last_seen.get(s["id"])}
+                for s in m["sensors"]
+            ],
+            "outage": outages.get(topology.label(m)),
+        })
+    down = [m["postcode"] for m in meshes if m["classification"] == "mesh-outage"]
+    return {"checkedAt": now, "widerOutage": len(down) > 1, "meshesDown": down, "meshes": meshes}
+
+
+def check_meshes(now):
+    """Log each mesh's change of state, and ask the network where its gateway is the
+    first time the mesh as a whole is in trouble (once per mesh, not once per sensor)."""
+    for pc, m in topology.MESHES.items():
+        new = classify(m, now)
+        old = mesh_state.get(pc)
+        mesh_state[pc] = new
+        if new == old:
+            continue
+        print("MESH", pc, old, "->", new)
+        if old is not None and new in ("mesh-outage", "sensors-lost"):
+            silent = [s["id"] for s in m["sensors"] if sensor_state(s["id"], now) == "silent"]
+            location.locate_gateway_async(m["gateway"]["id"], "silent", silent[0] if silent else None)
+    down = [pc for pc, st in mesh_state.items() if st == "mesh-outage"]
+    if len(down) > 1:
+        print("WIDER OUTAGE", down)
+
 
 def start():
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="backend")
-    c.on_connect = lambda c, u, f, rc, p: [c.subscribe("devices/+/hb"), c.subscribe("devices/+/status")]
+    c.on_connect = lambda c, u, f, rc, p: [
+        c.subscribe("devices/+/hb"), c.subscribe("devices/+/status"),
+        c.subscribe("gateways/+/hb"), c.subscribe("gateways/+/status"),
+    ]
     c.on_message = on_message
     c.connect_async(HOST, 1883)
     c.loop_start()
 
     while True:
         time.sleep(2)
+        now = time.time()
         for dev, t in list(last_seen.items()):
-            if dev not in missed and time.time() - t > MISSED_AFTER:
+            if dev not in missed and now - t > MISSED_AFTER:
                 missed.add(dev)
                 print("MISSED", dev)
-                # Where the network last saw it: this places the outage.
-                location.locate_async(dev, "silent")
+                location.locate_async(dev, "silent")  # records the sensor; the gateway is looked up per mesh
+        check_meshes(now)

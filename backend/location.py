@@ -20,6 +20,8 @@ import threading
 import time
 import uuid
 
+import topology
+
 MODE = os.environ.get("LOCATION_MODE", "mock")
 SANDBOX_URL = (
     "https://prod.okapi.ogw.evolve.okapi.telstra.com/telstradev/v1/sandbox/location-retrieval/retrieve"
@@ -114,22 +116,14 @@ MOCK_RESPONSES = {
 # Black Saturday (7 Feb 2009), where the fire ran at its fastest. Three clusters laid
 # along the fire's south-east run, gateways about 3 km apart (commercial LoRa meshes
 # put mesh gateways 2-6 km apart), sensors 300-400 m apart around their gateway.
-# Coordinates are approximate demo positions; sensor positions are in device/device.py.
+# Which sensors belong to which gateway, and where they are, is in topology.json.
 
 # Sandbox trigger numbers. Only +61400002001 (polygon) is confirmed; copy the others
 # from each scenario's Body tab before using sandbox mode.
 TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None, "identifier_not_found": None}
 
-# gateway -> install position, cluster name, sandbox scenario, and the sensors that
-# relay through it. 3 / 3 / 2 sensors.
-CLUSTERS = {
-    "gateway-0": {"at": (-37.4030, 145.1040), "name": "NW cluster", "scenario": "polygon",
-                  "sensors": ["device-0", "device-1", "device-2"]},
-    "gateway-1": {"at": (-37.4220, 145.1300), "name": "Central cluster", "scenario": "circle",
-                  "sensors": ["device-3", "device-4", "device-5"]},
-    "gateway-2": {"at": (-37.4410, 145.1560), "name": "SE cluster", "scenario": "unable_to_locate",
-                  "sensors": ["device-6", "device-7"]},
-}
+# Which saved sandbox scenario each gateway's SIM plays.
+SCENARIOS = {"gateway-0": "polygon", "gateway-1": "circle", "gateway-2": "unable_to_locate"}
 
 
 def _point(lat, lon):
@@ -138,17 +132,19 @@ def _point(lat, lon):
 
 def _layout():
     gateways, sensors = {}, {}
-    for gw, c in CLUSTERS.items():
-        lat, lon = c["at"]
-        gateways[gw] = {
-            "scenario": c["scenario"],
-            "phone": TRIGGERS.get(c["scenario"]),
-            "site": f"Mt Disappointment · {c['name']}",
-            "position": _point(lat, lon),
-            "sensors": c["sensors"],
+    for pc, mesh in topology.MESHES.items():
+        gw = mesh["gateway"]
+        scenario = SCENARIOS.get(gw["id"], "unable_to_locate")
+        gateways[gw["id"]] = {
+            "scenario": scenario,
+            "phone": TRIGGERS.get(scenario),
+            "site": f"Mt Disappointment · {mesh['name']}",
+            "mesh": pc,
+            "position": _point(gw["latitude"], gw["longitude"]),
+            "sensors": [s["id"] for s in mesh["sensors"]],
         }
-        for i, dev in enumerate(c["sensors"], 1):
-            sensors[dev] = {"gateway": gw, "site": f"{c['name']} · S{i}"}
+        for i, s in enumerate(mesh["sensors"], 1):
+            sensors[s["id"]] = {"gateway": gw["id"], "mesh": pc, "site": f"{mesh['name']} · S{i}"}
     return gateways, sensors
 
 
@@ -251,6 +247,7 @@ def _locate_gateway(gw, reason, trigger=None):
         "checkedAt": time.time(),
         "source": MODE,
         "site": g["site"],
+        "mesh": g["mesh"],
         "position": g["position"],
         "sensors": g["sensors"],
         "phoneNumber": g["phone"],
@@ -280,8 +277,9 @@ def _locate_gateway(gw, reason, trigger=None):
 
 
 def locate(device, reason):
-    """A sensor reported first, or went silent: record it, and when it goes silent ask
-    where its gateway is, which places the outage. Gateways can be located directly."""
+    """A sensor reported first, or went silent: record it. Gateways can be located
+    directly. A silent sensor does not locate its gateway: logic.py does that once per
+    mesh, when the mesh as a whole is in trouble (see locate_gateway_async)."""
     if device in GATEWAYS:
         return _locate_gateway(device, reason)
     s = SENSORS.get(device)
@@ -292,14 +290,18 @@ def locate(device, reason):
         "checkedAt": time.time(),
         "status": "relayed" if s else "unknown",
         "gateway": s["gateway"] if s else None,
+        "mesh": s["mesh"] if s else None,
         "site": s["site"] if s else None,
         "position": positions.get(device),
     }
     with _lock:
         locations[device] = result
-    if s and reason == "silent":
-        _locate_gateway(s["gateway"], "silent", trigger=device)
     return result
+
+
+def locate_gateway_async(gw, reason, trigger=None):
+    """Ask the network where this gateway is, without blocking the caller."""
+    threading.Thread(target=_locate_gateway, args=(gw, reason, trigger), daemon=True).start()
 
 
 def locate_async(device, reason):
