@@ -24,6 +24,7 @@
 
   --positive: #3fc07a;
   --negative: #ff6b7d;
+  --warning: #f0b84d; /* stalled feed, partial outages */
   --pill-negative-bg: #2c1622;
   --pill-negative-ink: #ff8b98;
   --pill-neutral-bg: #142039;
@@ -169,6 +170,9 @@ h1 {
   align-items: center;
   gap: 10px;
   color: var(--pill-negative-ink);
+}
+.stamp-warn {
+  color: var(--warning);
 }
 
 /* ---------- Controls ---------- */
