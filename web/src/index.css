@@ -1027,3 +1027,98 @@ h1 {
     transform: none;
   }
 }
+
+/* Outages page. Reuses the tokens, .panel, .table, .pill and .loc-* styles from the main stylesheet. */
+
+/* Tabs: selection is the style's 1px accent line, as wide as the label. */
+.outage-tabs {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 8px;
+}
+.outage-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.outage-tab[aria-pressed="true"] {
+  color: var(--text);
+}
+.outage-tab-label {
+  position: relative;
+}
+.outage-tab-label::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 200ms var(--ease-out);
+}
+.outage-tab[aria-pressed="true"] .outage-tab-label::after {
+  transform: scaleX(1);
+}
+.outage-tab-count {
+  color: var(--faint);
+  font-size: 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .outage-tab:hover {
+    color: var(--text);
+  }
+}
+
+/* Table: rows hold a title line and a wrapped description, so they top-align. */
+.outage-scroll {
+  overflow-x: auto;
+}
+.outage-table td {
+  vertical-align: top;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.outage-table td.outage-main {
+  white-space: normal;
+  min-width: 280px;
+}
+.outage-table td.outage-cause {
+  white-space: normal;
+  min-width: 140px;
+  max-width: 200px;
+}
+.outage-table td.empty-row {
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+}
+.outage-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.outage-desc {
+  margin: 2px 0 0;
+  max-width: 60ch;
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outage-tab,
+  .outage-tab-label::after {
+    transition: none;
+  }
+}

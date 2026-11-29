@@ -56,7 +56,10 @@ spec:
           command: ["python", "main.py"]
           ports:
             - containerPort: 8080
-          env: [{ name: BROKER_HOST, value: mosquitto }]
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: TELSTRA_CHECK_INTERVAL, value: "30" }
+            - { name: TELSTRA_API_TOKEN, value: "bvAy0j6GxCSAxSGM9sCAWki1y4zv" }
 ---
 # A StatefulSet gives each detector a stable name (device-0, device-1, ...),
 # which backend/location.py maps to that detector's SIM.
