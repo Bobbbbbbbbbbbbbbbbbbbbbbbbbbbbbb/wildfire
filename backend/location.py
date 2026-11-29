@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 
+import connectivity
 import topology
 
 MODE = os.environ.get("LOCATION_MODE", "mock")
@@ -124,8 +125,8 @@ TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None,
 
 # Which saved sandbox scenario each gateway's SIM plays.
 SCENARIOS = {"gateway-0": "polygon", "gateway-1": "circle", "gateway-2": "unable_to_locate",
-             "gateway-3": "circle", "gateway-4": "unable_to_locate",
-             "gateway-5": "unable_to_locate", "gateway-6": "circle",}
+             "gateway-3": "circle", "gateway-4": "circle",
+             "gateway-5": "circle", "gateway-6": "circle",}
 
 
 def _point(lat, lon):
@@ -157,6 +158,12 @@ GATEWAYS, SENSORS = _layout()
 locations = {}  # device -> latest result, served by GET /locations
 positions = {}  # sensor -> install position, from its heartbeats
 _lock = threading.Lock()
+_gateway_locks = {gateway: threading.Lock() for gateway in GATEWAYS}
+
+
+def snapshot():
+    with _lock:
+        return copy.deepcopy(list(locations.values()))
 
 
 def set_position(device, payload):
@@ -205,10 +212,13 @@ def _post_sandbox(phone):
     #     return e.code, json.load(e)
 
 
-def _fetch(sim):
+def _fetch(gateway, sim):
     if MODE == "sandbox":
         return _post_sandbox(sim["phone"])
-    status, body = copy.deepcopy(MOCK_RESPONSES[sim["scenario"]])
+    scenario = sim["scenario"]
+    if connectivity.mock_cellular_disconnected(gateway):
+        scenario = "unable_to_locate"
+    status, body = copy.deepcopy(MOCK_RESPONSES[scenario])
     if "lastLocationTime" in body:
         body["lastLocationTime"] = _now_iso()  # the sandbox stamps each answer with the current time
     return status, body
@@ -240,6 +250,11 @@ def _move(area, lat, lon):
 
 def _locate_gateway(gw, reason, trigger=None):
     """Ask the network where this gateway's SIM is, and store the result."""
+    with _gateway_locks[gw]:
+        return _check_gateway(gw, reason, trigger)
+
+
+def _check_gateway(gw, reason, trigger):
     g = GATEWAYS[gw]
     result = {
         "kind": "gateway",
@@ -255,7 +270,7 @@ def _locate_gateway(gw, reason, trigger=None):
         "phoneNumber": g["phone"],
     }
     try:
-        status, body = _fetch(g)
+        status, body = _fetch(gw, g)
     except Exception as e:  # network down, token expired, sandbox disabled
         status, body = 0, {"message": str(e), "code": "REQUEST_FAILED"}
     if status == 200 and "area" in body:
@@ -273,6 +288,15 @@ def _locate_gateway(gw, reason, trigger=None):
             "message": body.get("message"),
         })
     with _lock:
+        if result["status"] == "unavailable":
+            previous = locations.get(gw, {})
+            if previous.get("status") == "located":
+                result["lastKnownLocation"] = {
+                    "lastLocationTime": previous["lastLocationTime"],
+                    "area": previous["area"],
+                }
+            elif "lastKnownLocation" in previous:
+                result["lastKnownLocation"] = previous["lastKnownLocation"]
         locations[gw] = result
     print("LOCATION", gw, reason, trigger or "", result["status"])
     return result

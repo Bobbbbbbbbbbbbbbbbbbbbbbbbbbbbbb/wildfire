@@ -236,6 +236,12 @@ def set_scenario(gateway, scenario, now=None):
         return copy.deepcopy(state)
 
 
+def mock_cellular_disconnected(gateway):
+    """Read the simulator's current state independently of its notification delay."""
+    with lock:
+        return MODE == 'mock' and cellular.get(gateway, {}).get('cellularState') == 'disconnected'
+
+
 def process_mock_events(now=None):
     if MODE != 'mock':
         return

@@ -39,6 +39,13 @@ function Detail({ g }) {
       <span className="loc-sub" title={g.error?.code}>
         {g.error?.code?.split(".").pop() ?? "No error code"}
       </span>
+      {g.lastKnownLocation && (
+        <span className="loc-sub num">
+          Last known location · {areaSize(g.lastKnownLocation.area)}
+          {g.lastKnownLocation.lastLocationTime &&
+            ` · seen ${fmtTime(Date.parse(g.lastKnownLocation.lastLocationTime) / 1000)}`}
+        </span>
+      )}
     </>
   );
 }
