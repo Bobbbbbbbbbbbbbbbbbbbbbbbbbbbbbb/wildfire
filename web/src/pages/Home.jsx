@@ -64,9 +64,12 @@ function LockIcon({ locked }) {
   );
 }
 
-function Finding({ summary }) {
+function Finding({ summary, stalled }) {
   const { live, highest, alerts, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
+  if (stalled) {
+    return `No heartbeat from any device for ${fmtAge(stalled.age)}. The devices may be fine: the backend may have stopped receiving from the broker.`;
+  }
   if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
   if (alerts.length) {
     const d = alerts[0];
@@ -298,6 +301,32 @@ function Skeleton() {
   );
 }
 
+function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
+  if (error) {
+    return (
+      <span className="stamp stamp-error" role="status">
+        Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+        <button type="button" className="text-action" onClick={onRetry}>
+          Retry
+        </button>
+      </span>
+    );
+  }
+  if (stalled) {
+    return (
+      <span className="stamp stamp-warn num" role="status" title="The backend answers, but no device has reported">
+        Stalled · last heartbeat {fmtTime(newest)}
+      </span>
+    );
+  }
+  return (
+    <span className="stamp num" role="status">
+      {paused ? "Paused" : "Live"}
+      {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+    </span>
+  );
+}
+
 export default function Home() {
   const [clock] = useState(createClock);
   const [paused, setPaused] = useState(false);
@@ -306,6 +335,13 @@ export default function Home() {
 
   const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
+
+  // The backend answers but nothing has reported for longer than the silence threshold:
+  // either every device lost contact or the backend stopped receiving from the broker.
+  const stalled =
+    !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
+      ? { since: summary.newest, age: now - summary.newest }
+      : null;
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
@@ -328,8 +364,8 @@ export default function Home() {
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
           <p className="finding">
-            {allReadings ? <Finding summary={summary} /> : "Connecting to the backend…"}
-            {widerOutage && (
+            {allReadings ? <Finding summary={summary} stalled={stalled} /> : "Connecting to the backend…"}
+            {widerOutage && !stalled && (
               <>
                 {" "}
                 <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
@@ -338,19 +374,14 @@ export default function Home() {
           </p>
         </div>
         <div className="title-actions">
-          {error ? (
-            <span className="stamp stamp-error" role="status">
-              Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-              <button type="button" className="text-action" onClick={retry}>
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span className="stamp num" role="status">
-              {paused ? "Paused" : "Live"}
-              {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-            </span>
-          )}
+          <Stamp
+            error={error}
+            stalled={stalled}
+            paused={paused}
+            lastGood={lastGood}
+            newest={summary.newest}
+            onRetry={retry}
+          />
           <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
             {paused ? "Resume" : "Pause"}
           </button>
