@@ -1,8 +1,10 @@
 from flask import Flask, jsonify
 import logic
 import location
+import connectivity
 
 app = Flask(__name__)
+app.register_blueprint(connectivity.bp)
 
 
 @app.route("/logs", methods=["GET"])
