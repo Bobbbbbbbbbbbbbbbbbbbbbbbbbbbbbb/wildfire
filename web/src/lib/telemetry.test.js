@@ -4,6 +4,7 @@ import {
   appendLogs,
   decimate,
   fmtAge,
+  fmtChange,
   heartbeatInterval,
   linePath,
   maxOf,
@@ -13,7 +14,12 @@ import {
   summarize,
 } from "./telemetry.js";
 
-const row = (device, timestamp, score) => ({ device, timestamp, payload: JSON.stringify({ device, score }) });
+/** A log row as the backend stores it: the sensor's Dryad-style heartbeat, as its gateway relayed it. */
+const row = (device, timestamp, score, fire = false) => ({
+  device,
+  timestamp,
+  payload: JSON.stringify({ sensorNSId: device, airQuality: score, fireAlertStatus: fire ? 2 : 0, gatewayId: "gateway-0" }),
+});
 
 /** n heartbeats per device, every 5 s, deterministic scores. */
 function log(devices, n, t0 = 1000) {
@@ -34,9 +40,14 @@ describe("parseLogs / appendLogs", () => {
   it("skips malformed payloads and sorts by time", () => {
     const raw = [row("a", 3, 1), { device: "a", timestamp: 2, payload: "not json" }, row("b", 1, 2), { device: "c", payload: "{}" }];
     assert.deepEqual(parseLogs(raw), [
-      { device: "b", t: 1, score: 2 },
-      { device: "a", t: 3, score: 1 },
+      { device: "b", t: 1, score: 2, fire: false },
+      { device: "a", t: 3, score: 1, fire: false },
     ]);
+  });
+
+  it("reads air quality and the sensor's own fire alert", () => {
+    const old = { device: "a", timestamp: 5, payload: JSON.stringify({ score: 40 }) }; // the payload before Dryad
+    assert.deepEqual(parseLogs([row("a", 4, 231.5, true), old]), [{ device: "a", t: 4, score: 231.5, fire: true }]);
   });
 
   it("parses incrementally to the same result as a full parse", () => {
@@ -135,14 +146,22 @@ describe("linePath", () => {
 });
 
 describe("summarize", () => {
-  const readings = parseLogs([...log(["device-0", "device-1"], 30, 1000), row("device-2", 1010, 70)]);
+  const readings = parseLogs([
+    ...log(["device-0", "device-1"], 30, 1000),
+    row("device-2", 1010, 70, true),
+    row("device-1", 1000 + 29 * 5 + 1, 180, true),
+  ]);
   const now = 1000 + 29 * 5 + 2;
-  const s = summarize(readings, now, { alertLevel: 50, silentAfter: 15 });
+  const s = summarize(readings, now, { silentAfter: 15 });
 
   it("splits reporting and silent devices", () => {
     assert.deepEqual(s.live.map((d) => d.id).sort(), ["device-0", "device-1"]);
     assert.deepEqual(s.silent.map((d) => d.id), ["device-2"]);
-    assert.equal(s.above.length, s.live.filter((d) => d.score >= 50).length);
+  });
+
+  it("counts the sensors whose last heartbeat raised a fire alert, if they still report", () => {
+    assert.deepEqual(s.alerts.map((d) => d.id), ["device-1"]);
+    assert.equal(s.highest.id, "device-1");
   });
 
   it("counts the last minute and knows the newest reading", () => {
@@ -152,5 +171,14 @@ describe("summarize", () => {
 
   it("measures the heartbeat interval from the data", () => {
     assert.equal(heartbeatInterval(s.live), 5);
+  });
+});
+
+describe("fmtChange", () => {
+  it("rounds to the tenth that air quality is reported in", () => {
+    assert.equal(fmtChange(1.26), "+1.3");
+    assert.equal(fmtChange(-12), "−12");
+    assert.equal(fmtChange(0.04), "0");
+    assert.equal(fmtChange(null), null);
   });
 });

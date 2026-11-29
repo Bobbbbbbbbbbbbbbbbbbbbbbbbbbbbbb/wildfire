@@ -2,8 +2,19 @@
 // Every figure on screen is derived here from the rows, never typed separately.
 
 export const SILENT_AFTER_S = 15; // matches backend MISSED_AFTER (backend/logic.py)
-export const ALERT_SCORE = 50; // placeholder alert level: set the real one before use
 export const WINDOW_S = 300; // chart window: last 5 minutes
+
+/** Round axis steps covering [min, max]. */
+export function niceRange(min, max, ticks = 4) {
+  const raw = Math.max(1, max - min) / ticks;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const values = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) values.push(Math.round(v * 100) / 100);
+  return { lo, hi, values };
+}
 
 /**
  * "device-548bf98489-wl9lc" -> "wl9lc": the part that differs between pods.
@@ -15,19 +26,25 @@ export function shortId(id) {
   return parts[parts.length - 1] || id;
 }
 
-/** One raw log row -> { device, t, score }, or null when it isn't a heartbeat. */
+/**
+ * One raw log row -> { device, t, score, fire }, or null when it isn't a heartbeat. score is
+ * the heartbeat's airQuality; fire is its fireAlertStatus (2 = smoke or fire).
+ */
 export function parseRow(row) {
   let score = NaN;
+  let fire = false;
   try {
-    score = Number(JSON.parse(row.payload).score);
+    const hb = JSON.parse(row.payload);
+    score = Number(hb.airQuality);
+    fire = hb.fireAlertStatus === 2;
   } catch {
     /* not a heartbeat payload */
   }
   if (!Number.isFinite(score) || !Number.isFinite(row?.timestamp) || typeof row.device !== "string") return null;
-  return { device: row.device, t: row.timestamp, score };
+  return { device: row.device, t: row.timestamp, score, fire };
 }
 
-/** Raw log rows -> [{ device, t, score }] sorted by time. Malformed payloads are skipped. */
+/** Raw log rows -> [{ device, t, score, fire }] sorted by time. Malformed payloads are skipped. */
 export function parseLogs(raw) {
   const out = [];
   for (const row of raw ?? []) {
@@ -105,9 +122,10 @@ export function readingAt(rows, t) {
 
 /**
  * Per-device state at `now`. `silentAfter` is how long without a heartbeat before a
- * device counts as silent; `alertLevel` is the score that counts as over alert.
+ * device counts as silent. `alerts` are the reporting devices whose last heartbeat carried
+ * the sensor's own fire alert.
  */
-export function summarize(readings, now, { alertLevel = ALERT_SCORE, silentAfter = SILENT_AFTER_S } = {}) {
+export function summarize(readings, now, { silentAfter = SILENT_AFTER_S } = {}) {
   const byDevice = new Map();
   for (const r of readings) {
     if (!byDevice.has(r.device)) byDevice.set(r.device, []);
@@ -123,6 +141,7 @@ export function summarize(readings, now, { alertLevel = ALERT_SCORE, silentAfter
       short: shortId(id),
       rows,
       score: last.score,
+      fire: last.fire,
       lastSeen: last.t,
       age,
       change: ref ? last.score - ref.score : null, // vs 1 min before its last reading
@@ -130,7 +149,7 @@ export function summarize(readings, now, { alertLevel = ALERT_SCORE, silentAfter
     };
   });
 
-  // Reporting first, highest risk first; silent devices after, most recent first.
+  // Reporting first, worst air first; silent devices after, most recent first.
   devices.sort((a, b) =>
     a.silent !== b.silent ? (a.silent ? 1 : -1) : a.silent ? b.lastSeen - a.lastSeen : b.score - a.score
   );
@@ -138,12 +157,11 @@ export function summarize(readings, now, { alertLevel = ALERT_SCORE, silentAfter
   const live = devices.filter((d) => !d.silent);
   const silent = devices.filter((d) => d.silent);
   const highest = live[0] ?? null;
-  const mean = live.length ? live.reduce((s, d) => s + d.score, 0) / live.length : null;
   const lastMinute = readings.length - upperBound(readings, now - 60);
-  const above = live.filter((d) => d.score >= alertLevel);
+  const alerts = live.filter((d) => d.fire);
   const newest = readings.length ? readings[readings.length - 1].t : null;
 
-  return { devices, live, silent, highest, mean, lastMinute, above, newest };
+  return { devices, live, silent, highest, lastMinute, alerts, newest };
 }
 
 /** Median gap between one device's consecutive heartbeats: the interval devices actually use. */
@@ -281,4 +299,8 @@ export function readingNear(rows, t, tolerance) {
   return best;
 }
 
-export const fmtChange = (c) => (c === null ? null : c === 0 ? "0" : `${c > 0 ? "+" : "−"}${Math.abs(c)}`);
+export function fmtChange(c) {
+  if (c === null) return null;
+  const r = Math.round(c * 10) / 10;
+  return r === 0 ? "0" : `${r > 0 ? "+" : "−"}${Math.abs(r)}`;
+}

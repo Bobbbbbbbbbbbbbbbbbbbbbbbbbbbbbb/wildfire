@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 const POLL_MS = 60_000; // outages change slowly, so poll far less often than heartbeats
 const BUCKETS = [
@@ -230,7 +231,9 @@ function LocationList({ locations, selected, onSelect }) {
 export default function Outages() {
   const { raw, error, lastGood, refresh } = useOutages();
   const [tab, setTab] = useState("current");
-  const [picked, setPicked] = useState(null);
+  // /outages?location=Humevale, VIC 3757 opens with that location selected (linked from the Devices table).
+  const [params] = useSearchParams();
+  const [picked, setPicked] = useState(() => params.get("location"));
 
   const { locations, outages } = useMemo(() => flatten(raw), [raw]);
   const selected = locations.find((l) => l.name === picked)?.name ?? null;

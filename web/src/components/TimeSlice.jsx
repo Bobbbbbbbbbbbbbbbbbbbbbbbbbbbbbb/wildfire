@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import useWidth from "./useWidth";
-import { ALERT_SCORE, SILENT_AFTER_S, decimate, fmtTime, linePath, niceScale } from "../lib/telemetry";
+import { SILENT_AFTER_S, decimate, fmtTime, linePath, niceScale } from "../lib/telemetry";
 
 export const MIN_SPAN = 15; // seconds: the narrowest slice
 const H = 48;
@@ -19,7 +19,7 @@ export default function TimeSlice({ devices, selectedId, from, to, start, end, o
   const span = Math.max(1, to - from);
   const x = (t) => ((t - from) / span) * width;
   // A loop, not Math.max(...scores): the whole history can outgrow the engine's argument limit.
-  let peak = ALERT_SCORE;
+  let peak = 1;
   for (const d of devices) for (const r of d.rows) if (r.score > peak) peak = r.score;
   const { top } = niceScale(peak, 2);
   const y = (v) => H - 3 - (v / top) * (H - 6);

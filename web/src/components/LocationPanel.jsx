@@ -1,6 +1,7 @@
 import LocationMap from "./LocationMap";
 import { areaSize } from "../lib/geo";
 import { fmtTime } from "../lib/telemetry";
+import { meshState } from "../lib/mesh";
 
 const ERROR_TEXT = {
   "LOCATION_RETRIEVAL.UNABLE_TO_LOCATE": "Network can't locate it",
@@ -49,18 +50,13 @@ function reasonText(g) {
   return g.reason;
 }
 
-/** How a gateway's sensors are doing, when it isn't "all reporting". */
-function Health({ g, heard, silentIds, dark }) {
+/**
+ * Which of a gateway's sensors are silent, when not all are reporting. Whether the mesh as a
+ * whole is cut off comes from the backend (the pill beside the gateway).
+ */
+function Health({ g, heard, silentIds }) {
   const sensors = g.sensors ?? [];
   const silent = sensors.filter((d) => silentIds.has(d));
-  if (dark) {
-    return (
-      <span className="loc-health is-dark">
-        <span className="pill pill-negative">All sensors silent</span>
-        The gateway or its uplink may be down
-      </span>
-    );
-  }
   if (!silent.length) return null;
   const heardCount = sensors.filter((d) => heard.has(d)).length;
   return (
@@ -72,11 +68,11 @@ function Health({ g, heard, silentIds, dark }) {
 
 export default function LocationPanel({
   locations,
+  meshes = [],
   error,
   selectedId,
   selectedGateway,
   silentIds,
-  darkIds = new Set(),
   stalled = false,
   onSelect,
   onCheck,
@@ -84,6 +80,7 @@ export default function LocationPanel({
 }) {
   const source = locations.find((l) => l.kind === "gateway")?.source;
   const gateways = locations.filter((l) => l.kind === "gateway");
+  const meshAt = new Map(meshes.map((m) => [m.postcode, m]));
   const heard = new Set(locations.filter((l) => l.kind === "sensor").map((l) => l.device));
   // A picked gateway wins; otherwise the selected sensor's gateway is highlighted with it.
   const selectedSensor = selectedGateway ? null : selectedId;
@@ -103,10 +100,10 @@ export default function LocationPanel({
       <div className="locations-body">
         <LocationMap
           locations={locations}
+          meshes={meshes}
           selectedId={selectedSensor}
           activeGateway={activeGateway}
           silentIds={silentIds}
-          darkIds={darkIds}
           onSelect={onSelect}
         />
         <div className="loc-side">
@@ -114,7 +111,10 @@ export default function LocationPanel({
             Only gateways carry a SIM. Sensors relay to them over LoRa and keep the position recorded at install.
           </p>
           <ul className="loc-list">
-            {gateways.map((g) => (
+            {gateways.map((g) => {
+              const mesh = meshAt.get(g.mesh);
+              const st = meshState(mesh?.classification);
+              return (
               <li key={g.device} className={g.device === activeGateway ? "is-selected" : ""}>
                 <button
                   type="button"
@@ -123,14 +123,20 @@ export default function LocationPanel({
                   aria-pressed={g.device === selectedGateway}
                 >
                   <span className="loc-id">
-                    <span className="mono id">{g.device}</span>
-                    <span className="loc-site">{g.site ?? "—"}</span>
+                    <span className="loc-title">
+                      <span className="mono id">{g.device}</span>
+                      {mesh && <span className={`pill ${st.pill}`}>{st.label}</span>}
+                    </span>
+                    <span className="loc-site">
+                      {g.site ?? "—"}
+                      {mesh ? ` · ${mesh.postcode}` : ""}
+                    </span>
                   </span>
                   <span className="loc-detail">
                     <Detail g={g} />
                   </span>
                 </button>
-                {!stalled && <Health g={g} heard={heard} silentIds={silentIds} dark={darkIds.has(g.device)} />}
+                {!stalled && <Health g={g} heard={heard} silentIds={silentIds} />}
                 <span className="loc-checked">
                   <span className="num loc-checked-text">
                     Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
@@ -165,7 +171,8 @@ export default function LocationPanel({
                   })}
                 </span>
               </li>
-            ))}
+              );
+            })}
             {!gateways.length && <li className="empty-row">No gateway has been located yet.</li>}
           </ul>
         </div>

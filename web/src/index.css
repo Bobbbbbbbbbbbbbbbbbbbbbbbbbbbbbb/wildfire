@@ -356,15 +356,26 @@ h1 {
   fill: var(--faint);
   font-size: 11px;
 }
-.chart-ref {
+/* Stretches where a sensor reported a fire alert, drawn over its normal line. */
+.chart-line-fire {
+  fill: none;
   stroke: var(--negative);
-  stroke-width: 1;
-  stroke-dasharray: 4 4;
-  opacity: 0.7;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
-.chart-ref-label {
-  fill: var(--pill-negative-ink);
-  font-size: 11px;
+.chart-line-fire.is-selected {
+  stroke-width: 2;
+}
+.chart-dot.is-fire,
+.crosshair-dot.is-fire {
+  fill: var(--negative);
+}
+.chart-tip-row.is-fire .strong {
+  color: var(--pill-negative-ink);
+}
+.chart-tip-row.is-fire .chart-tip-swatch {
+  background: var(--negative);
 }
 .chart-line-other {
   fill: none;
@@ -411,9 +422,8 @@ h1 {
   background: var(--other);
   height: 1.5px;
 }
-.swatch-ref {
-  height: 0;
-  border-top: 1px dashed var(--negative);
+.swatch-alert {
+  background: var(--negative);
 }
 
 /* ---------- Tables ---------- */
@@ -734,7 +744,7 @@ h1 {
 /* The map runs the full height of the device list beside it. */
 .map-canvas {
   flex: 1;
-  min-height: 360px;
+  min-height: 420px;
   border-radius: 4px;
   background: var(--ground);
 }
@@ -781,13 +791,8 @@ h1 {
 .map .gw-icon.is-active {
   background: var(--data);
 }
-/* Every sensor behind it is silent: hollow, with the negative edge. */
-.map .gw-icon.is-dark {
-  background: var(--surface);
-  border-color: var(--negative);
-}
-.map .gw-icon.is-dark.is-active {
-  box-shadow: 0 0 0 2px var(--data);
+.map .gw-icon.is-down {
+  background: var(--pill-negative-ink);
 }
 .map .leaflet-tooltip.map-label-gw {
   color: var(--muted);
@@ -929,9 +934,6 @@ h1 {
   margin-top: 6px;
   color: var(--warning);
   font-size: 12px;
-}
-.loc-health.is-dark {
-  color: var(--pill-negative-ink);
 }
 .loc-checked .text-action:disabled {
   color: var(--faint);
@@ -1170,4 +1172,30 @@ h1 {
   .outage-tab-label::after {
     transition: none;
   }
+}
+/* Mesh grouping: a header row per location in the Devices table, and the id + state pill in the location list. */
+.devices .mesh-row th {
+  display: table-cell;
+  padding-top: 14px;
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+}
+.devices .mesh-row th > * {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.devices .mesh-row .mesh-name {
+  color: var(--text);
+  font-size: 13px;
+}
+.devices .mesh-row .mesh-link {
+  margin: 0 0 0 auto;
+  padding: 0;
+  float: right;
+}
+.loc-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
