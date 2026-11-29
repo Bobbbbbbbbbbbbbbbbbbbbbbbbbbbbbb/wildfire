@@ -15,21 +15,56 @@ export function shortId(id) {
   return parts[parts.length - 1] || id;
 }
 
+/** One raw log row -> { device, t, score }, or null when it isn't a heartbeat. */
+export function parseRow(row) {
+  let score = NaN;
+  try {
+    score = Number(JSON.parse(row.payload).score);
+  } catch {
+    /* not a heartbeat payload */
+  }
+  if (!Number.isFinite(score) || !Number.isFinite(row?.timestamp) || typeof row.device !== "string") return null;
+  return { device: row.device, t: row.timestamp, score };
+}
+
 /** Raw log rows -> [{ device, t, score }] sorted by time. Malformed payloads are skipped. */
 export function parseLogs(raw) {
   const out = [];
   for (const row of raw ?? []) {
-    let score = NaN;
-    try {
-      score = Number(JSON.parse(row.payload).score);
-    } catch {
-      /* not a heartbeat payload */
-    }
-    if (Number.isFinite(score) && Number.isFinite(row.timestamp)) {
-      out.push({ device: row.device, t: row.timestamp, score });
-    }
+    const r = parseRow(row);
+    if (r) out.push(r);
   }
   return out.sort((a, b) => a.t - b.t);
+}
+
+const rowKey = (row) => (row ? `${row.device}@${row.timestamp}` : null);
+
+/**
+ * parseLogs for an append-only log: parses only the rows added since `prev`, so a poll
+ * costs the new rows rather than the whole history. Starts over when the log shrank or
+ * its first row changed (the backend restarted). Returns `prev` itself when nothing changed.
+ */
+export function appendLogs(prev, raw) {
+  const rows = raw ?? [];
+  const first = rowKey(rows[0]);
+  const fresh = !prev || rows.length < prev.count || first !== prev.first;
+  if (!fresh && rows.length === prev.count) return prev;
+
+  const base = fresh ? [] : prev.readings;
+  const added = [];
+  for (let i = fresh ? 0 : prev.count; i < rows.length; i++) {
+    const r = parseRow(rows[i]);
+    if (r) added.push(r);
+  }
+  const readings = base.concat(added);
+  // The backend stamps rows as they arrive, so they come in time order; sort only if not.
+  for (let i = Math.max(1, base.length); i < readings.length; i++) {
+    if (readings[i].t < readings[i - 1].t) {
+      readings.sort((a, b) => a.t - b.t);
+      break;
+    }
+  }
+  return { count: rows.length, first, readings };
 }
 
 /** Largest value without spreading: Math.max(...values) throws past ~125k values. */

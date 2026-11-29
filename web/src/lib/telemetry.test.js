@@ -1,11 +1,52 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { maxOf } from "./telemetry.js";
+import { appendLogs, maxOf, parseLogs } from "./telemetry.js";
+
+const row = (device, timestamp, score) => ({ device, timestamp, payload: JSON.stringify({ device, score }) });
+
+/** n heartbeats per device, every 5 s, deterministic scores. */
+function log(devices, n, t0 = 1000) {
+  const rows = [];
+  for (let i = 0; i < n; i++) devices.forEach((d, k) => rows.push(row(d, t0 + i * 5 + k * 0.5, (i * 7 + k * 13) % 60)));
+  return rows;
+}
 
 describe("maxOf", () => {
   it("handles more values than Math.max(...spread) can take", () => {
     const values = Array.from({ length: 300_000 }, (_, i) => i % 1000);
     assert.equal(maxOf(values, 50), 999);
     assert.equal(maxOf([], 50), 50);
+  });
+});
+
+describe("parseLogs / appendLogs", () => {
+  it("skips malformed payloads and sorts by time", () => {
+    const raw = [row("a", 3, 1), { device: "a", timestamp: 2, payload: "not json" }, row("b", 1, 2), { device: "c", payload: "{}" }];
+    assert.deepEqual(parseLogs(raw), [
+      { device: "b", t: 1, score: 2 },
+      { device: "a", t: 3, score: 1 },
+    ]);
+  });
+
+  it("parses incrementally to the same result as a full parse", () => {
+    const raw = log(["device-0", "device-1"], 50);
+    let state = null;
+    for (const n of [0, 10, 11, 40, 100]) state = appendLogs(state, raw.slice(0, n));
+    assert.deepEqual(state.readings, parseLogs(raw.slice(0, 100)));
+  });
+
+  it("returns the same object when nothing was added", () => {
+    const raw = log(["device-0"], 5);
+    const a = appendLogs(null, raw);
+    assert.equal(appendLogs(a, raw), a);
+  });
+
+  it("starts over when the backend restarts", () => {
+    const before = appendLogs(null, log(["device-0"], 20, 1000));
+    const shrunk = appendLogs(before, log(["device-0"], 3, 9000));
+    assert.equal(shrunk.readings.length, 3);
+    assert.equal(shrunk.readings[0].t, 9000);
+    const sameLength = appendLogs(before, log(["device-0"], 20, 9000));
+    assert.equal(sameLength.readings[0].t, 9000);
   });
 });
