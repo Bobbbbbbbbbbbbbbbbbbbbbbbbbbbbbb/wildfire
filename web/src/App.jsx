@@ -5,7 +5,6 @@ import useLocations from "./components/useLocations";
 import RiskChart from "./components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "./components/TimeSlice";
 import {
-  ALERT_SCORE,
   SILENT_AFTER_S,
   WINDOW_S,
   fmtAge,
@@ -133,27 +132,27 @@ function Rail() {
 }
 
 function Finding({ summary }) {
-  const { live, highest, above, devices } = summary;
+  const { live, highest, alerts, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
   if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
-  if (above.length) {
-    const d = above[0];
-    return `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
-      above.length > 1 ? `, with ${above.length - 1} more over it` : ""
+  if (alerts.length) {
+    const d = alerts[0];
+    return `${d.short} raised a fire alert, air quality ${d.score}${
+      alerts.length > 1 ? `, with ${alerts.length - 1} more alerting` : ""
     }.`;
   }
   const change = fmtChange(highest.change);
-  return `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${
+  return `No fire alerts from the ${live.length} reporting devices. Worst air is ${highest.short} at ${
     highest.score
   }${change ? `, ${change} on 1 min before` : ""}.`;
 }
 
 function Kpis({ summary }) {
-  const { live, devices, highest, mean, lastMinute } = summary;
+  const { live, devices, highest, lastMinute, alerts } = summary;
   return (
     <section className="panel kpis" aria-label="Key figures">
       <div className="kpi kpi-lead">
-        <span className="kpi-label">Highest risk score</span>
+        <span className="kpi-label">Worst air quality</span>
         <span className="kpi-value num">{highest ? highest.score : <span className="dash">—</span>}</span>
         <span className="kpi-sub">
           {highest ? (
@@ -174,9 +173,9 @@ function Kpis({ summary }) {
         <span className="kpi-sub">Silent after {SILENT_AFTER_S} s without a heartbeat</span>
       </div>
       <div className="kpi">
-        <span className="kpi-label">Mean score, reporting devices</span>
-        <span className="kpi-value num">{mean === null ? <span className="dash">—</span> : mean.toFixed(1)}</span>
-        <span className="kpi-sub">Alert level {ALERT_SCORE}</span>
+        <span className="kpi-label">Fire alerts</span>
+        <span className="kpi-value num">{alerts.length}</span>
+        <span className="kpi-sub">Raised by each sensor's own smoke detection</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Heartbeats, last minute</span>
@@ -203,7 +202,7 @@ function DeviceList({ summary, selectedId, onSelect }) {
         <thead>
           <tr>
             <th scope="col">Device</th>
-            <th scope="col" className="num">Score</th>
+            <th scope="col" className="num">Air quality</th>
             <th scope="col" className="num">1 min</th>
             <th scope="col" className="num">Last seen</th>
           </tr>
@@ -223,7 +222,7 @@ function DeviceList({ summary, selectedId, onSelect }) {
                   title={d.id}
                 >
                   <span className="mono id">{d.short}</span>
-                  {d.score >= ALERT_SCORE && !d.silent && <span className="pill pill-negative">Over alert</span>}
+                  {d.fire && !d.silent && <span className="pill pill-negative">Fire alert</span>}
                   {d.silent && <span className="pill pill-neutral">Silent</span>}
                 </button>
               </td>
@@ -311,8 +310,8 @@ export default function App() {
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
-    ? `Risk score, last ${fmtSpanWords(slice.end - slice.start)}`
-    : `Risk score, ${fmtTime(slice.start)} – ${fmtTime(slice.end)}`;
+    ? `Air quality, last ${fmtSpanWords(slice.end - slice.start)}`
+    : `Air quality, ${fmtTime(slice.start)} – ${fmtTime(slice.end)}`;
 
   return (
     <div className="shell">
@@ -349,6 +348,16 @@ export default function App() {
         ) : (
           <div className="grid">
             <Kpis summary={summary} />
+            <LocationPanel
+              locations={locations}
+              error={locError}
+              selectedId={selectedId}
+              selectedGateway={pickedGateway}
+              silentIds={silentIds}
+              onSelect={setPicked}
+              onCheck={checkLocation}
+              checking={checking}
+            />
 
             <section className="panel chart-panel" aria-labelledby="chart-title">
               <header className="panel-head">
@@ -362,11 +371,11 @@ export default function App() {
                   </span>
                   <span className="legend-item">
                     <span className="swatch swatch-other" />
-                    Other devices
+                    Other sensors
                   </span>
                   <span className="legend-item">
-                    <span className="swatch swatch-ref" />
-                    Alert level
+                    <span className="swatch swatch-alert" />
+                    Fire alert
                   </span>
                 </div>
               </header>
@@ -413,16 +422,6 @@ export default function App() {
             </section>
 
             <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
-            <LocationPanel
-              locations={locations}
-              error={locError}
-              selectedId={selectedId}
-              selectedGateway={pickedGateway}
-              silentIds={silentIds}
-              onSelect={setPicked}
-              onCheck={checkLocation}
-              checking={checking}
-            />
             <HeartbeatLog readings={readings} />
             <Feed />
           </div>

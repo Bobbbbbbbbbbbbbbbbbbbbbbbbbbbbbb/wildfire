@@ -87,7 +87,12 @@ spec:
           image: wildfire-device
           imagePullPolicy: Never
           command: ["python", "device.py"]
-          env: [{ name: BROKER_HOST, value: mosquitto }]
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            # Test fire: smoke builds up on these sensors this many seconds after they start.
+            # Set SMOKE_DEVICES to "" to turn it off.
+            - { name: SMOKE_DEVICES, value: device-4 }
+            - { name: SMOKE_AT, value: "60" }
 ---
 apiVersion: v1
 kind: Service

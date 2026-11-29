@@ -1,7 +1,7 @@
 """Network location for the mesh's gateways (Telstra Location Retrieval, CAMARA).
 
 Sensors talk LoRa only: no SIM, so no cellular battery cost, and their position is the
-one recorded at install. Each sensor relays through a gateway, and only gateways carry
+one recorded at install, which each heartbeat carries. Each sensor relays through a gateway, and only gateways carry
 SIMs. The backend asks the network where a gateway is at startup, on request, and
 whenever one of its sensors goes silent, which is how an outage gets placed.
 
@@ -14,6 +14,7 @@ token. LOCATION_MODE=sandbox calls the real sandbox; see _post_sandbox below.
 """
 import copy
 import datetime
+import json
 import os
 import threading
 import time
@@ -113,23 +114,21 @@ MOCK_RESPONSES = {
 # Black Saturday (7 Feb 2009), where the fire ran at its fastest. Three clusters laid
 # along the fire's south-east run, gateways about 3 km apart (commercial LoRa meshes
 # put mesh gateways 2-6 km apart), sensors 300-400 m apart around their gateway.
-# Coordinates are approximate demo positions.
-M_PER_DEG_LAT = 111_320
-M_PER_DEG_LON = 111_320 * 0.7944  # cos(37.4 deg)
+# Coordinates are approximate demo positions; sensor positions are in device/device.py.
 
 # Sandbox trigger numbers. Only +61400002001 (polygon) is confirmed; copy the others
 # from each scenario's Body tab before using sandbox mode.
 TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None, "identifier_not_found": None}
 
-# gateway -> install position, cluster name, sandbox scenario, and its sensors as
-# (device, metres north, metres east) of the gateway. 3 / 3 / 2 sensors.
+# gateway -> install position, cluster name, sandbox scenario, and the sensors that
+# relay through it. 3 / 3 / 2 sensors.
 CLUSTERS = {
     "gateway-0": {"at": (-37.4030, 145.1040), "name": "NW cluster", "scenario": "polygon",
-                  "sensors": [("device-0", 180, -110), ("device-1", -150, -170), ("device-2", -40, 210)]},
+                  "sensors": ["device-0", "device-1", "device-2"]},
     "gateway-1": {"at": (-37.4220, 145.1300), "name": "Central cluster", "scenario": "circle",
-                  "sensors": [("device-3", 170, 140), ("device-4", -180, 90), ("device-5", 20, -230)]},
+                  "sensors": ["device-3", "device-4", "device-5"]},
     "gateway-2": {"at": (-37.4410, 145.1560), "name": "SE cluster", "scenario": "unable_to_locate",
-                  "sensors": [("device-6", 160, 130), ("device-7", -170, -90)]},
+                  "sensors": ["device-6", "device-7"]},
 }
 
 
@@ -146,14 +145,10 @@ def _layout():
             "phone": TRIGGERS.get(c["scenario"]),
             "site": f"Mt Disappointment · {c['name']}",
             "position": _point(lat, lon),
-            "sensors": [d for d, _, _ in c["sensors"]],
+            "sensors": c["sensors"],
         }
-        for i, (dev, north, east) in enumerate(c["sensors"], 1):
-            sensors[dev] = {
-                "gateway": gw,
-                "site": f"{c['name']} · S{i}",
-                "position": _point(lat + north / M_PER_DEG_LAT, lon + east / M_PER_DEG_LON),
-            }
+        for i, dev in enumerate(c["sensors"], 1):
+            sensors[dev] = {"gateway": gw, "site": f"{c['name']} · S{i}"}
     return gateways, sensors
 
 
@@ -162,7 +157,21 @@ def _layout():
 GATEWAYS, SENSORS = _layout()
 
 locations = {}  # device -> latest result, served by GET /locations
+positions = {}  # sensor -> install position, from its heartbeats
 _lock = threading.Lock()
+
+
+def set_position(device, payload):
+    """Keep the install position a sensor's heartbeat reports."""
+    try:
+        hb = json.loads(payload)
+        point = _point(float(hb["latitude"]), float(hb["longitude"]))
+    except (ValueError, KeyError, TypeError):
+        return
+    with _lock:
+        positions[device] = point
+        if device in locations:
+            locations[device]["position"] = point
 
 
 def _now_iso():
@@ -284,7 +293,7 @@ def locate(device, reason):
         "status": "relayed" if s else "unknown",
         "gateway": s["gateway"] if s else None,
         "site": s["site"] if s else None,
-        "position": s["position"] if s else None,
+        "position": positions.get(device),
     }
     with _lock:
         locations[device] = result

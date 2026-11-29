@@ -11,11 +11,12 @@ logs = []
 def on_message(c, u, msg):
     _, dev, kind = msg.topic.split("/")
     if kind == "hb":
+        payload = msg.payload.decode()
+        location.set_position(dev, payload)
+
         if dev not in last_seen:
             location.locate_async(dev, "first-seen")
         last_seen[dev] = time.time()
-
-        payload = msg.payload.decode()
 
         logs.append({
             "device": dev,
