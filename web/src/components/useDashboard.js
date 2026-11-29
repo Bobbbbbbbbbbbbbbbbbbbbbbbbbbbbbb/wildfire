@@ -2,28 +2,35 @@ import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { computeAlerts, severityRank } from "../lib/alerts";
 import { createClock } from "../lib/clock";
+import { dangerFor } from "../lib/feeds";
+import { boundsAround, distanceM, distanceToGeometry } from "../lib/geo";
 import { darkGateways, meshFrom, splitByRegistry } from "../lib/mesh";
 import { DEFAULT_RULES, sanitizeRules } from "../lib/rules";
 import { SILENT_AFTER_S, heartbeatInterval, summarize } from "../lib/telemetry";
 import useAlertState, { statusOf } from "./useAlertState";
+import useFeeds from "./useFeeds";
 import useHeartbeats from "./useHeartbeats";
 import useLocations from "./useLocations";
 import useNotifications, { useTitle } from "./useNotifications";
 import useStoredState from "./useStoredState";
 
+const DEFAULT_SOURCES = { hotspots: true, vic: true };
+const DEFAULT_LAYERS = { risk: true, spread: true, hotspots: true, incidents: true, burnt: false, areas: false };
 const DEFAULT_NOTIFY = { desktop: false, sound: false, minSeverity: "warning" };
 
 const booleans = (defaults) => (v) =>
   Object.fromEntries(Object.entries(defaults).map(([k, d]) => [k, typeof v?.[k] === "boolean" ? v[k] : d]));
+const sanitizeSources = booleans(DEFAULT_SOURCES);
+const sanitizeLayers = booleans(DEFAULT_LAYERS);
 const sanitizeNotify = (v) => ({
   ...booleans({ desktop: false, sound: false })(v),
   minSeverity: ["critical", "warning", "info"].includes(v?.minSeverity) ? v.minSeverity : DEFAULT_NOTIFY.minSeverity,
 });
 
 /**
- * What the pages share: one poll of the backend, the mesh and its figures, and the alerts with
- * who acknowledged what. It runs in the router's layout, above the pages, so the alerts and
- * their notifications keep going whichever page is open.
+ * What the pages share: one poll of the backend, the mesh and its figures, the outside fire
+ * data, and the alerts with who acknowledged what. It runs in the router's layout, above the
+ * pages, so the alerts and their notifications keep going whichever page is open.
  */
 export default function useDashboard() {
   const [clock] = useState(createClock);
@@ -31,6 +38,8 @@ export default function useDashboard() {
   const { pathname } = useLocation();
   const [paused, setPaused] = useState(false);
   const [rules, setRules] = useStoredState("wildfire.rules.v1", DEFAULT_RULES, sanitizeRules);
+  const [sources, setSources] = useStoredState("wildfire.sources.v1", DEFAULT_SOURCES, sanitizeSources);
+  const [layers, setLayers] = useStoredState("wildfire.layers.v1", DEFAULT_LAYERS, sanitizeLayers);
   const [notify, setNotify] = useStoredState("wildfire.notify.v1", DEFAULT_NOTIFY, sanitizeNotify);
   const [selectedAlertId, setSelectedAlertId] = useState(null);
 
@@ -59,6 +68,23 @@ export default function useDashboard() {
   );
   const darkIds = useMemo(() => new Set(dark.map((g) => g.gateway)), [dark]);
 
+  // Outside data around the mesh: fetched for whichever radius is wider, the map's or the alerts'.
+  const meshPoints = useMemo(
+    () => [...mesh.gateways.map((g) => g.position), ...mesh.sensors.map((s) => s.position)].filter(Boolean),
+    [mesh]
+  );
+  const reachKm = Math.max(rules.overlayRadiusKm, rules.hotspotRadiusKm, rules.incidentRadiusKm);
+  const feedBounds = useMemo(() => (meshPoints.length ? boundsAround(meshPoints, reachKm) : null), [meshPoints, reachKm]);
+  const feeds = useFeeds({ bounds: feedBounds, hotspots: sources.hotspots, vic: sources.vic, paused, clock });
+  const overlay = useMemo(() => {
+    const reach = rules.overlayRadiusKm * 1000;
+    return {
+      hotspots: feeds.hotspots.items.filter((h) => meshPoints.some((q) => distanceM(q, h.position) <= reach)),
+      incidents: feeds.vic.items.filter((i) => i.fire && meshPoints.some((q) => distanceToGeometry(q, i.geometry) <= reach)),
+    };
+  }, [feeds.hotspots.items, feeds.vic.items, meshPoints, rules.overlayRadiusKm]);
+  const danger = useMemo(() => dangerFor(feeds.vic.conditions, rules.district), [feeds.vic.conditions, rules.district]);
+
   // Alerts wait for the heartbeats and the gateway registry: before the registry arrives every
   // device is accepted, and a spoofed one would raise alerts that vanish a second later.
   const ready = data.readings !== null && (locations.loaded || locations.error);
@@ -74,8 +100,11 @@ export default function useDashboard() {
             now,
             rules,
             silentAfter: SILENT_AFTER_S,
+            hotspots: feeds.hotspots.items,
+            incidents: feeds.vic.items,
+            danger,
           }),
-    [ready, summary, mesh, unregistered, now, rules]
+    [ready, summary, mesh, unregistered, now, rules, feeds.hotspots.items, feeds.vic.items, danger]
   );
 
   const alertState = useAlertState(result.alerts, now, clock, ready);
@@ -97,7 +126,6 @@ export default function useDashboard() {
   useNotifications(result.alerts, statusFor, notify, openAlert, { ready, now });
   useTitle(pathname, attention.length);
 
-
   return {
     data,
     paused,
@@ -116,6 +144,13 @@ export default function useDashboard() {
     alertLevel: rules.alertLevel,
     notify,
     setNotify,
+    sources,
+    setSources,
+    layers,
+    setLayers,
+    feeds,
+    overlay,
+    danger,
     alerts: result.alerts,
     spread: result.spread,
     statusFor,
