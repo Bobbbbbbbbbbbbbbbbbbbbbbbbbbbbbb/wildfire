@@ -17,6 +17,7 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
+  heartbeatInterval,
   summarize,
 } from "../lib/telemetry";
 import { meshFrom, meshState, splitByRegistry } from "../lib/mesh";
@@ -113,7 +114,7 @@ function Finding({ summary, stalled, cutOff }) {
   return sentences.join(" ");
 }
 
-function Kpis({ summary }) {
+function Kpis({ summary, interval }) {
   const { live, devices, highest, lastMinute, alerts } = summary;
   return (
     <section className="panel kpis" aria-label="Key figures">
@@ -146,7 +147,7 @@ function Kpis({ summary }) {
       <div className="kpi">
         <span className="kpi-label">Heartbeats, last minute</span>
         <span className="kpi-value num">{lastMinute}</span>
-        <span className="kpi-sub">One per device every 5 s</span>
+        <span className="kpi-sub">{interval ? `One per device every ${fmtSpan(interval)}` : "Heartbeat interval not known yet"}</span>
       </div>
     </section>
   );
@@ -303,13 +304,14 @@ function DeviceList({ summary, meshes, unregistered, selectedId, onSelect, meshS
   );
 }
 
-function Feed() {
-  // Facts from device/device.py, backend/logic.py and wildfire.yaml.
+function Feed({ interval }) {
+  // Facts from device/device.py, backend/logic.py and wildfire.yaml; the heartbeat
+  // interval is measured from the data.
   const rows = [
     ["Broker", "mosquitto:1883"],
     ["Heartbeat topic", "devices/+/hb"],
     ["Status topic", "devices/+/status"],
-    ["Heartbeat every", "5 s"],
+    ["Heartbeat every", interval ? fmtSpan(interval) : "—"],
     ["Silent after", `${SILENT_AFTER_S} s`],
     ["Backend endpoint", "GET /logs :8080"],
     ["Dashboard polls every", "1 s or slower"],
@@ -386,6 +388,7 @@ export default function Home() {
     [allReadings, registry]
   );
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
+  const interval = useMemo(() => heartbeatInterval(summary.live), [summary]);
 
   // The backend answers but nothing has reported for longer than the silence threshold:
   // either every device lost contact or the backend stopped receiving from the broker.
@@ -449,7 +452,7 @@ export default function Home() {
       ) : (
         <div className="grid">
           <ErrorBoundary name="Key figures" wide>
-            <Kpis summary={summary} />
+            <Kpis summary={summary} interval={interval} />
           </ErrorBoundary>
           <ErrorBoundary name="Network location" wide>
             <LocationPanel
@@ -542,7 +545,7 @@ export default function Home() {
             <HeartbeatLog readings={readings} />
           </ErrorBoundary>
           <ErrorBoundary name="Feed">
-            <Feed />
+            <Feed interval={interval} />
           </ErrorBoundary>
         </div>
       )}

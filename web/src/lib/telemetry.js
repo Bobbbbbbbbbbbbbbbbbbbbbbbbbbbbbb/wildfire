@@ -164,6 +164,17 @@ export function summarize(readings, now, { silentAfter = SILENT_AFTER_S } = {}) 
   return { devices, live, silent, highest, lastMinute, alerts, newest };
 }
 
+/** Median gap between one device's consecutive heartbeats: the interval devices actually use. */
+export function heartbeatInterval(devices) {
+  const gaps = [];
+  for (const d of devices) {
+    for (let i = Math.max(1, d.rows.length - 12); i < d.rows.length; i++) gaps.push(d.rows[i].t - d.rows[i - 1].t);
+  }
+  if (!gaps.length) return null;
+  gaps.sort((a, b) => a - b);
+  return gaps[gaps.length >> 1];
+}
+
 /** Round, even axis steps with the top tick above the maximum. */
 export function niceScale(max, ticks = 4) {
   const raw = Math.max(1, max) / ticks;
