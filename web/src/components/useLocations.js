@@ -11,6 +11,7 @@ const byDevice = (a, b) => a.device.localeCompare(b.device, undefined, { numeric
  */
 export default function useLocations(paused, clock) {
   const [locations, setLocations] = useState([]);
+  const [loaded, setLoaded] = useState(false); // the gateway registry has arrived at least once
   const [error, setError] = useState(false);
   const [checking, setChecking] = useState(() => new Set());
 
@@ -25,6 +26,7 @@ export default function useLocations(paused, clock) {
           clock?.observe(r.headers.get("Date"), sent, Date.now());
           const data = await r.json();
           setLocations(data.sort(byDevice));
+          setLoaded(true);
           setError(false);
         } catch {
           if (!signal.aborted) setError(true);
@@ -52,5 +54,5 @@ export default function useLocations(paused, clock) {
       );
   }, []);
 
-  return { locations, error, check, checking };
+  return { locations, loaded, error, check, checking };
 }
