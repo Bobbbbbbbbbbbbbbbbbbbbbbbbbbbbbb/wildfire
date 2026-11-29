@@ -267,6 +267,19 @@ h1 {
   color: var(--faint);
   font-size: 12px;
 }
+.panel.is-wide {
+  grid-column: 1 / -1;
+}
+/* A panel that threw: says so, and offers a retry, while the rest keeps updating. */
+.panel-error h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.panel-error p {
+  margin-bottom: 10px;
+}
 
 /* ---------- KPIs: one container split by 1px dividers ---------- */
 .kpis {
