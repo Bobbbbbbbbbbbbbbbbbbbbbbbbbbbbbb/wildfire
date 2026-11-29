@@ -148,7 +148,6 @@ export default function useDashboard() {
     locations,
     rules,
     setRules,
-    alertLevel: rules.alertLevel,
     notify,
     setNotify,
     sources,

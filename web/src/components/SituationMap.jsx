@@ -162,7 +162,7 @@ export default function SituationMap({
   gateways,
   sensors,
   devices,
-  alertLevel,
+  risingIds = new Set(),
   darkIds,
   suspectIds,
   hotspots,
@@ -289,7 +289,7 @@ export default function SituationMap({
 
         {placed.map((s) => {
           const d = byId.get(s.device);
-          const band = d ? bandOf(d.score, alertLevel) : "low";
+          const band = d && !d.silent ? bandOf(d, risingIds.has(s.device)) : "normal";
           const colour = layers.risk ? BANDS[band].colour : NEUTRAL;
           const silent = !d || d.silent;
           const suspect = suspectIds.has(s.device);
@@ -298,7 +298,7 @@ export default function SituationMap({
             ? `${s.device} · not heard yet`
             : d.silent
               ? `${s.device} · silent ${fmtAge(d.age)}${suspect ? " · possible fire damage" : ""}`
-              : `${s.device} · ${d.score} · ${BANDS[band].label}`;
+              : `${s.device} · air quality ${d.score} · ${BANDS[band].label}`;
           // Sensors sit 300-400 m apart, so only the selected alert's devices keep a label, a
           // short one; colour, size and the ring carry the rest, with the full label on hover.
           const pinned = isRelated && pinLabels;
@@ -309,8 +309,8 @@ export default function SituationMap({
               center={ll(s.position)}
               radius={layers.risk ? BANDS[band].radius : 5}
               pathOptions={{
-                color: isRelated ? ACCENT : suspect ? BANDS.over.colour : band === "over" && layers.risk ? RING : SURFACE,
-                weight: isRelated || suspect || (band === "over" && layers.risk) ? 2.5 : 2,
+                color: isRelated ? ACCENT : suspect ? BANDS.fire.colour : band === "fire" && layers.risk ? RING : SURFACE,
+                weight: isRelated || suspect || (band === "fire" && layers.risk) ? 2.5 : 2,
                 dashArray: silent ? "2 3" : null,
                 fillColor: colour,
                 fillOpacity: silent ? 0.15 : 1,

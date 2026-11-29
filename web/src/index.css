@@ -1576,7 +1576,7 @@ h1 {
   height: 10px;
   border-radius: 50%;
 }
-.map-legend .dot-over {
+.map-legend .dot-fire {
   box-shadow: 0 0 0 1.5px #f5f7fb;
 }
 .map-legend .dot-silent {

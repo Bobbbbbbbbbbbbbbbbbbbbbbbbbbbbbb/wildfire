@@ -133,11 +133,11 @@ describe("geo", () => {
 });
 
 describe("sanitizeRules", () => {
-  it("fills defaults, clamps, and keeps the clear level at or under the alert level", () => {
-    const r = sanitizeRules({ alertLevel: "70", clearLevel: 90, sustain: -4, district: "Nowhere", escalateOnDangerDays: false });
-    assert.equal(r.alertLevel, 70);
-    assert.equal(r.clearLevel, 70);
-    assert.equal(r.sustain, 1);
+  it("fills defaults, clamps, and drops rules the tab no longer has", () => {
+    const r = sanitizeRules({ riseRate: "70", riseSustain: -4, alertLevel: 50, district: "Nowhere", escalateOnDangerDays: false });
+    assert.equal(r.riseRate, 70);
+    assert.equal(r.riseSustain, 1);
+    assert.equal("alertLevel" in r, false); // stored before alerts came from the sensors themselves
     assert.equal(r.district, DEFAULT_RULES.district);
     assert.equal(r.escalateOnDangerDays, false);
     assert.deepEqual(sanitizeRules(null), DEFAULT_RULES);

@@ -1,13 +1,11 @@
 // Alert rules an operator can tune on the Alerts tab. They live in this browser until the
 // backend can store them; every value is clamped so a bad edit can't break detection.
 
+// Fire alerts themselves are the sensors' own (fireAlertStatus): each learns its clean air
+// and alerts well above it, so the dashboard keeps no alert level of its own.
 export const DEFAULT_RULES = {
-  alertLevel: 50,
-  clearLevel: 45,
-  sustain: 3,
   riseRate: 25,
   riseSustain: 2,
-  damageLevel: 40,
   neighbourRadius: 800,
   corroborateMin: 2,
   stuckReadings: 24,
@@ -24,16 +22,12 @@ export const DEFAULT_RULES = {
 
 /** The form on the Alerts tab, in order. Numbers only; booleans and the district are separate. */
 export const RULE_FIELDS = [
-  { group: "Score", key: "alertLevel", label: "Alert level", unit: "score", min: 1, max: 255, step: 1 },
-  { group: "Score", key: "clearLevel", label: "Clears below", unit: "score", min: 0, max: 255, step: 1, help: "Hysteresis: an alert ends only once the score drops below this." },
-  { group: "Score", key: "sustain", label: "Sustained for", unit: "readings", min: 1, max: 60, step: 1, help: "Readings in a row at or above the alert level before it raises." },
-  { group: "Score", key: "riseRate", label: "Rapid rise", unit: "per minute", min: 1, max: 255, step: 1 },
-  { group: "Score", key: "riseSustain", label: "Rise sustained for", unit: "readings", min: 1, max: 60, step: 1 },
-  { group: "Silence", key: "damageLevel", label: "Possible fire damage at", unit: "score", min: 0, max: 255, step: 1, help: "A sensor that goes quiet at or above this score, or while rising or beside a hot neighbour, is treated as possibly burnt." },
+  { group: "Air quality", key: "riseRate", label: "Rapid rise", unit: "IAQ per minute", min: 1, max: 500, step: 1, help: "An early warning: the sensor's own fire alert waits for several readings well above its clean air." },
+  { group: "Air quality", key: "riseSustain", label: "Rise sustained for", unit: "readings", min: 1, max: 60, step: 1 },
   { group: "Neighbours", key: "neighbourRadius", label: "Neighbour radius", unit: "m", min: 50, max: 10000, step: 50 },
-  { group: "Neighbours", key: "corroborateMin", label: "Corroborated by", unit: "sensors", min: 1, max: 20, step: 1, help: "Sensors within the radius, including itself, that must be over the level or rising for an alert to be critical." },
+  { group: "Neighbours", key: "corroborateMin", label: "Corroborated by", unit: "sensors", min: 1, max: 20, step: 1, help: "Sensors within the radius, including itself, that must be in fire alert or rising for an alert to be critical." },
   { group: "Data quality", key: "stuckReadings", label: "Stuck after", unit: "identical readings", min: 3, max: 1000, step: 1 },
-  { group: "Data quality", key: "spikeJump", label: "Spike size", unit: "score", min: 1, max: 255, step: 1 },
+  { group: "Data quality", key: "spikeJump", label: "Spike size", unit: "IAQ", min: 1, max: 500, step: 1 },
   { group: "Data quality", key: "duplicateGap", label: "Duplicate if closer than", unit: "s", min: 0.1, max: 5, step: 0.1 },
   { group: "Outside data", key: "hotspotRadiusKm", label: "Hotspots within", unit: "km", min: 1, max: 200, step: 1 },
   { group: "Outside data", key: "hotspotMaxAgeH", label: "Hotspots newer than", unit: "h", min: 1, max: 72, step: 1 },
@@ -56,14 +50,13 @@ export const DISTRICTS = [
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** Defaults filled in, numbers clamped to their field's range, clear level kept under the alert level. */
+/** Defaults filled in and numbers clamped to their field's range. Unknown keys (rules this tab no longer has) are dropped. */
 export function sanitizeRules(input) {
   const out = { ...DEFAULT_RULES };
   for (const f of RULE_FIELDS) {
     const v = Number(input?.[f.key]);
     if (Number.isFinite(v)) out[f.key] = clamp(v, f.min, f.max);
   }
-  out.clearLevel = Math.min(out.clearLevel, out.alertLevel);
   if (typeof input?.escalateOnDangerDays === "boolean") out.escalateOnDangerDays = input.escalateOnDangerDays;
   if (DISTRICTS.includes(input?.district)) out.district = input.district;
   return out;

@@ -1,18 +1,21 @@
 // Risk bands for colouring sensors on the map. Status colours (validated for separation on the
 // dark map surface with the dataviz palette checker) always come with a label in the legend and
-// tooltips, and over-alert sensors are also drawn larger with a ring: colour never stands alone.
+// tooltips, and sensors in fire alert are also drawn larger with a ring: colour never stands alone.
 
 export const BANDS = {
-  low: { label: "Low", colour: "#8fa3c8", radius: 5 },
-  elevated: { label: "Elevated", colour: "#f0b84d", radius: 6 },
-  over: { label: "Over alert", colour: "#ff6b7d", radius: 8 },
+  normal: { label: "Normal", colour: "#8fa3c8", radius: 5 },
+  rising: { label: "Rising", colour: "#f0b84d", radius: 6 },
+  fire: { label: "Fire alert", colour: "#ff6b7d", radius: 8 },
 };
 
-/** Elevated from 60% of the alert level, over at the alert level. */
-export function bandOf(score, alertLevel) {
-  if (score >= alertLevel) return "over";
-  if (score >= alertLevel * 0.6) return "elevated";
-  return "low";
+/**
+ * No thresholds of the dashboard's own: a sensor is in fire alert when its own smoke
+ * detection says so, rising while its air quality is climbing fast, and normal otherwise.
+ */
+export function bandOf(device, rising) {
+  if (device?.fire) return "fire";
+  if (rising) return "rising";
+  return "normal";
 }
 
 /** Australian Warning System colours for VicEmergency warnings, by level. */

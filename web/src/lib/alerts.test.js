@@ -5,7 +5,8 @@ import {
   duplicateEpisodes,
   estimateSpread,
   intersectIntervals,
-  overLevelEpisodes,
+  riseAt,
+  fireEpisodes,
   riseEpisodes,
   silentEpisodes,
   spikeEpisodes,
@@ -16,7 +17,12 @@ import { DEFAULT_RULES } from "./rules.js";
 import { summarize } from "./telemetry.js";
 
 const rules = { ...DEFAULT_RULES };
-const series = (scores, t0 = 0, step = 5) => scores.map((score, i) => ({ device: "d", t: t0 + i * step, score }));
+const series = (scores, t0 = 0, step = 5) => scores.map((score, i) => ({ device: "d", t: t0 + i * step, score, fire: false }));
+/** Readings every 5 s whose fire alert (fireAlertStatus 2) is on where `flags` is 1. */
+const alerting = (flags, t0 = 0, step = 5) => flags.map((f, i) => ({ device: "d", t: t0 + i * step, score: f ? 200 : 40, fire: f === 1 }));
+
+// In these scenarios a sensor reading FIRE or more has raised its own fire alert; below that it hasn't.
+const FIRE = 50;
 
 // The backend's demo mesh (backend/location.py): gateway -> position and sensor offsets in metres.
 const M_LAT = 111_320;
@@ -46,41 +52,47 @@ const sensors = Object.entries(CLUSTERS).flatMap(([gw, c]) =>
 const ALL = sensors.map((s) => s.device);
 
 /**
- * Heartbeats every 5 s from t=0 to `until` for each device; score(id, t) gives the score, and
- * returning null skips that heartbeat (the device is quiet). A small wobble keeps calm sensors
- * from looking stuck.
+ * Heartbeats every 5 s from t=0 to `until` for each device; score(id, t) gives the air quality,
+ * and returning null skips that heartbeat (the device is quiet). A small wobble keeps calm
+ * sensors from looking stuck.
  */
 function history(until, score, ids = ALL) {
   const readings = [];
   for (let t = 0; t <= until; t += 5) {
     ids.forEach((id, k) => {
       const s = score(id, t);
-      if (s !== null) readings.push({ device: id, t: t + k * 0.1, score: s + ((t / 5 + k) % 3) });
+      if (s !== null) readings.push({ device: id, t: t + k * 0.1, score: s + ((t / 5 + k) % 3), fire: s >= FIRE });
     });
   }
   return readings.sort((a, b) => a.t - b.t);
 }
 
 function run(readings, now, extra = {}) {
-  const devices = summarize(readings, now, { alertLevel: rules.alertLevel }).devices;
+  const devices = summarize(readings, now).devices;
   return computeAlerts({ devices, gateways, sensors, now, rules, ...extra });
 }
 const kinds = (result) => result.alerts.map((a) => `${a.kind}:${a.subject}`).sort();
 
 describe("episode detectors", () => {
-  it("raises over-level after `sustain` readings and clears only below the clear level", () => {
-    const eps = overLevelEpisodes(series([10, 55, 52, 51, 60, 48, 44, 55, 30]), rules);
-    assert.equal(eps.length, 1);
-    assert.deepEqual([eps[0].start, eps[0].confirmed, eps[0].end, eps[0].peak], [5, 15, 30, 60]);
+  it("follows the sensor's own fire alert from its first reading to the first without it", () => {
+    const eps = fireEpisodes(alerting([0, 1, 1, 1, 0, 0, 1]));
+    assert.equal(eps.length, 2);
+    assert.deepEqual([eps[0].start, eps[0].end, eps[0].peak], [5, 20, 200]);
+    assert.equal(eps[1].start, 30);
   });
 
-  it("doesn't raise on a single high reading", () => {
-    assert.deepEqual(overLevelEpisodes(series([10, 80, 10, 80, 10]), rules), []);
+  it("doesn't raise on high air quality the sensor didn't alert on", () => {
+    assert.deepEqual(fireEpisodes(series([10, 300, 10, 300, 10])), []);
   });
 
-  it("keeps an over-level episode open when the device goes quiet", () => {
-    const eps = overLevelEpisodes(series([60, 60, 60, 60]), rules);
+  it("keeps a fire episode open when the device goes quiet", () => {
+    const eps = fireEpisodes(alerting([1, 1, 1, 1]));
     assert.equal(eps[0].end, null);
+  });
+
+  it("keeps rises to the tenth that air quality comes in", () => {
+    const rows = series([42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 42.2, 155.3]);
+    assert.equal(riseAt(rows, rows.length - 1), 113.1);
   });
 
   it("finds rapid rises and ignores slow ones", () => {
@@ -156,12 +168,12 @@ describe("computeAlerts", () => {
   it("warns on one hot sensor and goes critical when a neighbour agrees", () => {
     const now = 600;
     const alone = run(history(now, (id, t) => (id === "device-0" && t >= 300 ? 60 : 10)), now);
-    const over = alone.alerts.find((a) => a.kind === "over-level");
+    const over = alone.alerts.find((a) => a.kind === "fire-alert");
     assert.equal(over.severity, "warning");
     assert.equal(over.corroborated, false);
 
     const pair = run(history(now, (id, t) => (["device-0", "device-1"].includes(id) && t >= 300 ? 60 : 10)), now);
-    const both = pair.alerts.filter((a) => a.kind === "over-level");
+    const both = pair.alerts.filter((a) => a.kind === "fire-alert");
     assert.equal(both.length, 2);
     assert.ok(both.every((a) => a.severity === "critical" && a.corroborated));
   });
@@ -171,12 +183,12 @@ describe("computeAlerts", () => {
     const readings = history(now, (id, t) => (id === "device-3" && t >= 300 ? 60 : 10));
     const spot = { id: "h1", position: offsetPoint(sensors[3].position, 45, 1200), time: now - 3600, satellite: "NOAA 20", sensor: "VIIRS", confidence: 80 };
     const withSpot = run(readings, now, { hotspots: [spot] });
-    assert.equal(withSpot.alerts.find((a) => a.kind === "over-level").severity, "critical");
+    assert.equal(withSpot.alerts.find((a) => a.kind === "fire-alert").severity, "critical");
     assert.ok(withSpot.alerts.some((a) => a.kind === "hotspot" && a.subject === "gateway-1"));
 
     const danger = { district: "Central", rating: "EXTREME", extreme: true, ban: true, escalate: true, catastrophic: false, dayStart: 0 };
     const onBadDay = run(readings, now, { danger });
-    assert.equal(onBadDay.alerts.find((a) => a.kind === "over-level").severity, "critical");
+    assert.equal(onBadDay.alerts.find((a) => a.kind === "fire-alert").severity, "critical");
     assert.ok(onBadDay.alerts.some((a) => a.kind === "fire-danger"));
   });
 
@@ -189,16 +201,16 @@ describe("computeAlerts", () => {
     assert.deepEqual(gw.children.map((c) => c.subject).sort(), ["device-6", "device-7"]);
   });
 
-  it("treats a sensor going quiet while high as possible fire damage", () => {
+  it("treats a sensor going quiet in a fire alert as possible fire damage", () => {
     const now = 600;
-    const result = run(history(now, (id, t) => (id === "device-4" ? (t > 300 ? null : t >= 240 ? 45 : 10) : 10)), now);
+    const result = run(history(now, (id, t) => (id === "device-4" ? (t > 300 ? null : t >= 240 ? 60 : 10) : 10)), now);
     const quiet = result.alerts.find((a) => a.subject === "device-4" && a.kind === "fire-damage");
     assert.ok(quiet, kinds(result).join(", "));
     assert.equal(quiet.severity, "critical");
   });
 
   it("waits a minute before calling a quiet sensor burnt, and keeps its id when it does", () => {
-    const readings = history(600, (id, t) => (id === "device-4" ? (t > 400 ? null : t >= 240 ? 45 : 10) : 10));
+    const readings = history(600, (id, t) => (id === "device-4" ? (t > 400 ? null : t >= 240 ? 60 : 10) : 10));
     const at = (now) => run(readings.filter((r) => r.t <= now), now).alerts.find((a) => a.subject === "device-4");
     const early = at(430); // quiet for ~30 s
     const later = at(520); // quiet for ~2 min
@@ -207,13 +219,13 @@ describe("computeAlerts", () => {
     assert.equal(early.id, later.id);
   });
 
-  it("folds a burnt-out sensor's open score alert into its silence alert", () => {
+  it("folds a burnt-out sensor's open fire alert into its silence alert", () => {
     const now = 600;
     const result = run(history(now, (id, t) => (id === "device-4" ? (t > 400 ? null : t >= 300 ? 70 : 10) : 10)), now);
     const quiet = result.alerts.find((a) => a.kind === "fire-damage");
     assert.ok(quiet);
-    assert.ok(quiet.children.some((c) => c.kind === "over-level" && c.subject === "device-4"));
-    assert.ok(!result.alerts.some((a) => a.kind === "over-level"), "the over-level alert is inside, not beside it");
+    assert.ok(quiet.children.some((c) => c.kind === "fire-alert" && c.subject === "device-4"));
+    assert.ok(!result.alerts.some((a) => a.kind === "fire-alert"), "the fire alert is inside, not beside it");
   });
 
   it("treats sensors failing one after another as one dark cluster", () => {
@@ -237,7 +249,7 @@ describe("computeAlerts", () => {
     assert.deepEqual(kinds(result), ["hotspot:gateway-0"]);
   });
 
-  it("doesn't call a sensor pinned at a high score stuck", () => {
+  it("doesn't call a sensor pinned high during its fire alert stuck", () => {
     const now = 600;
     const flat = (id, t) => (id === "device-3" ? (t >= 200 ? 95 : 10) : 10);
     const readings = history(now, flat).map((r) => (r.device === "device-3" && r.t >= 200 ? { ...r, score: 95 } : r));
@@ -265,8 +277,8 @@ describe("computeAlerts", () => {
     assert.deepEqual(ids(700), ids(900));
   });
 
-  it("estimates the front from sensors crossing the level and projects the next cluster", () => {
-    // A front moving SE at 2 m/s: everything past it reads 70.
+  it("estimates the front from the sensors' fire alerts and projects the next cluster", () => {
+    // A front moving SE at 2 m/s: every sensor it passes raises its fire alert.
     const origin = gateways[0].position;
     const { toXY } = projector(origin);
     const arrival = new Map(

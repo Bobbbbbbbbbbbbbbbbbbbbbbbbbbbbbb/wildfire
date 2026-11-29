@@ -22,30 +22,22 @@ const UNREGISTERED_QUIET_S = 120; // an unknown publisher counts as gone after t
 // ---------- Episodes in one device's readings (rows sorted by time) ----------
 
 /**
- * Runs of `sustain` readings in a row at or above the alert level. An episode ends at the
- * first reading below clearLevel (hysteresis), never because the device went quiet.
+ * Runs of readings that carry the sensor's own fire alert (fireAlertStatus 2). The sensor
+ * decides: it learns its clean-air baseline, then alerts once several readings in a row are
+ * well above it. An episode ends at the first reading without the alert, never because the
+ * sensor went quiet.
  */
-export function overLevelEpisodes(rows, { alertLevel, clearLevel, sustain }) {
+export function fireEpisodes(rows) {
   const out = [];
-  let run = [];
   let ep = null;
   for (const r of rows) {
-    if (ep) {
-      if (r.score < clearLevel) {
-        ep.end = r.t;
-        out.push(ep);
-        ep = null;
-      } else ep.peak = Math.max(ep.peak, r.score);
-      continue;
-    }
-    if (r.score < alertLevel) {
-      run = [];
-      continue;
-    }
-    run.push(r);
-    if (run.length >= sustain) {
-      ep = { start: run[0].t, confirmed: r.t, end: null, peak: run.reduce((m, x) => Math.max(m, x.score), -Infinity) };
-      run = [];
+    if (r.fire) {
+      if (ep) ep.peak = Math.max(ep.peak, r.score);
+      else ep = { start: r.t, confirmed: r.t, end: null, peak: r.score };
+    } else if (ep) {
+      ep.end = r.t;
+      out.push(ep);
+      ep = null;
     }
   }
   if (ep) out.push(ep);
@@ -56,8 +48,11 @@ export function overLevelEpisodes(rows, { alertLevel, clearLevel, sustain }) {
 export function riseAt(rows, i) {
   const r = rows[i];
   const ref = readingAt(rows, r.t - 60);
-  return ref && ref.t >= r.t - 90 ? r.score - ref.score : null;
+  return ref && ref.t >= r.t - 90 ? tenth(r.score - ref.score) : null;
 }
+
+/** Air quality comes to one decimal; differences are kept there too (no 113.10000000000001). */
+const tenth = (v) => Math.round(v * 10) / 10;
 
 /** `riseSustain` readings in a row rising at least riseRate per minute; ends when the rise halves. */
 export function riseEpisodes(rows, { riseRate, riseSustain }) {
@@ -89,7 +84,7 @@ export function riseEpisodes(rows, { riseRate, riseSustain }) {
         end: null,
         peakRise: Math.max(...run.map((x) => x.rise)),
         peak: Math.max(...run.map((x) => x.r.score)),
-        from: run[0].r.score - run[0].rise,
+        from: tenth(run[0].r.score - run[0].rise),
       };
       run = [];
     }
@@ -176,13 +171,13 @@ export function intersectIntervals(a, b) {
 
 /**
  * Fits arrival time as a plane over position, t = a·x + b·y + c, to the moments sensors
- * first crossed the alert level. The gradient (a, b) points the way the fire is moving and
+ * first raised a fire alert. The gradient (a, b) points the way the fire is moving and
  * its length is 1 / speed. Needs 3+ sensors not in a line, a good fit (R²) and a speed a
  * landscape fire can actually have; otherwise says why there's no estimate.
  */
 export function estimateSpread(arrivals, { minSensors = 3, minR2 = 0.7, minSpeed = 0.02, maxSpeed = 15 } = {}) {
   const n = arrivals.length;
-  if (n < minSensors) return { ok: false, n, reason: `${n} of ${minSensors} sensors needed have crossed the alert level` };
+  if (n < minSensors) return { ok: false, n, reason: `${n} of ${minSensors} sensors needed have raised a fire alert` };
   const origin = centroid(arrivals.map((a) => a.position));
   const { toXY, toLatLon } = projector(origin);
   const pts = arrivals.map((a) => {
@@ -208,10 +203,10 @@ export function estimateSpread(arrivals, { minSensors = 3, minR2 = 0.7, minSpeed
   const root = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
   const [major, minor] = [half + root, half - root];
   if (minor <= 0.002 * major || Math.sqrt(minor / n) < 30) {
-    return { ok: false, n, reason: "the sensors that crossed lie too close to a line" };
+    return { ok: false, n, reason: "the sensors that alerted lie too close to a line" };
   }
   const det = sxx * syy - sxy * sxy;
-  if (stt <= 0) return { ok: false, n, reason: "every sensor crossed at the same moment" };
+  if (stt <= 0) return { ok: false, n, reason: "every sensor alerted at the same moment" };
   const a = (sxt * syy - syt * sxy) / det;
   const b = (syt * sxx - sxt * sxy) / det;
   let ssRes = 0;
@@ -311,7 +306,7 @@ export function computeAlerts({
   const eps = new Map();
   for (const d of devices) {
     eps.set(d.id, {
-      over: overLevelEpisodes(d.rows, rules),
+      over: fireEpisodes(d.rows),
       rise: riseEpisodes(d.rows, rules),
       silent: silentEpisodes(d.rows, now, silentAfter),
     });
@@ -322,7 +317,7 @@ export function computeAlerts({
       const e = eps.get(n.id);
       if (!e) continue;
       const overlaps = (x) => x.start <= to && (x.end ?? now) >= from;
-      if (e.over.some(overlaps)) out.push({ ...n, why: `over ${rules.alertLevel}` });
+      if (e.over.some(overlaps)) out.push({ ...n, why: "in fire alert" });
       else if (e.rise.some(overlaps)) out.push({ ...n, why: "rising fast" });
     }
     return out;
@@ -352,22 +347,22 @@ export function computeAlerts({
       evidence.push(`Raised a level: ${dangerText(danger)}`);
     }
     const tail = ep.end
-      ? kind === "over-level"
-        ? `; back below ${rules.clearLevel} at ${fmtTime(ep.end)}`
+      ? kind === "fire-alert"
+        ? `; cleared at ${fmtTime(ep.end)}`
         : `; eased off at ${fmtTime(ep.end)}`
       : d.silent
         ? `; no data since ${fmtTime(d.lastSeen)}`
         : `; now ${d.score}`;
     const detail =
-      kind === "over-level"
-        ? `${d.id} at or above ${rules.alertLevel} since ${fmtTime(ep.start)}, peak ${ep.peak}${tail}.`
+      kind === "fire-alert"
+        ? `${d.id} raised a fire alert at ${fmtTime(ep.start)}, air quality peak ${ep.peak}${tail}.`
         : `${d.id} rose ${ep.peakRise} in a minute, from ${ep.from} to ${ep.peak}, starting ${fmtTime(ep.start)}${tail}.`;
     return make({
       kind,
       severity,
       subject: d.id,
       subjectKind: "sensor",
-      title: kind === "over-level" ? "Over alert level" : "Rapid rise",
+      title: kind === "fire-alert" ? "Fire alert" : "Rapid rise",
       detail,
       start: ep.start,
       end: ep.end,
@@ -380,11 +375,11 @@ export function computeAlerts({
     });
   }
 
-  // Score alerts, then silences (which look at what was hot around them).
-  const scoreAlerts = new Map(); // device -> its over-level and rapid-rise alerts
+  // Fire and rise alerts, then silences (which look at what was hot around them).
+  const scoreAlerts = new Map(); // device -> its fire-alert and rapid-rise alerts
   for (const d of devices) {
     const e = eps.get(d.id);
-    const mine = [...e.over.map((ep) => scoreAlert(d, ep, "over-level")), ...e.rise.map((ep) => scoreAlert(d, ep, "rapid-rise"))];
+    const mine = [...e.over.map((ep) => scoreAlert(d, ep, "fire-alert")), ...e.rise.map((ep) => scoreAlert(d, ep, "rapid-rise"))];
     scoreAlerts.set(d.id, mine);
     alerts.push(...mine);
   }
@@ -400,15 +395,14 @@ export function computeAlerts({
       const wasOver = e.over.some((o) => o.start <= last.t && (o.end ?? Infinity) > last.t);
       const hot = hotNear(d.id, last.t - CORROBORATE_WINDOW_S, ep.start);
       const reasons = [];
-      if (last.score >= rules.damageLevel) reasons.push(`last score ${last.score}`);
-      if (rise !== null && rise >= rules.riseRate * 0.6) reasons.push(`rising ${rise > 0 ? "+" : ""}${rise} in its last minute`);
-      if (wasOver && last.score < rules.damageLevel) reasons.push(`over ${rules.alertLevel} when it went quiet`);
+      if (wasOver) reasons.push(`in fire alert when it went quiet, air quality ${last.score}`);
+      if (rise !== null && rise >= rules.riseRate * 0.6) reasons.push(`air quality rising ${rise > 0 ? "+" : ""}${rise} in its last minute`);
       for (const h of hot) reasons.push(`${h.id} ${h.why} ${fmtMetres(h.distance)} away`);
       // A burnt sensor stays dead; one that skipped a heartbeat or rebooted is back in seconds.
       // So silence becomes possible fire damage only once it has lasted a minute.
       const damage = reasons.length > 0 && (ep.end ?? now) - last.t >= FIRE_DAMAGE_AFTER_S;
-      // Rising fast, going over, then going quiet is one story: while the sensor stays quiet,
-      // its score alerts from the run-up (and any still open, which can't clear without data)
+      // Rising fast, raising a fire alert, then going quiet is one story: while the sensor stays
+      // quiet, its alerts from the run-up (and any still open, which can't clear without data)
       // go inside the silence alert.
       const inside =
         damage && ep.end === null
@@ -426,7 +420,7 @@ export function computeAlerts({
         title: damage ? "Went quiet while readings were high" : "Sensor silent",
         detail: damage
           ? `${d.id} stopped reporting at ${fmtTime(last.t)} (${reasons[0]}). It may have been damaged by fire.`
-          : `${d.id} stopped reporting at ${fmtTime(last.t)}, last score ${last.score}.`,
+          : `${d.id} stopped reporting at ${fmtTime(last.t)}, last air quality ${last.score}.`,
         start: ep.start,
         end: ep.end,
         evidence: damage ? reasons.slice(1).map(capitalise) : [],
@@ -539,8 +533,11 @@ export function computeAlerts({
   // Data quality.
   for (const d of devices) {
     const p = position.get(d.id) ?? null;
-    // A sensor pinned at a high score is maxed out, not stuck: that's for the fire alerts.
-    for (const ep of stuckEpisodes(d.rows, rules.stuckReadings).filter((x) => x.value < rules.alertLevel)) {
+    // A sensor pinned high during its own fire alert is maxed out, not stuck: that's for the
+    // fire alerts.
+    const fires = eps.get(d.id).over;
+    const duringFire = (x) => fires.some((o) => o.start <= (x.end ?? now) && (o.end ?? now) >= x.start);
+    for (const ep of stuckEpisodes(d.rows, rules.stuckReadings).filter((x) => !duringFire(x))) {
       alerts.push(
         make({
           kind: "stuck",
@@ -548,7 +545,7 @@ export function computeAlerts({
           subject: d.id,
           subjectKind: "sensor",
           title: "Stuck reading",
-          detail: `${d.id} reported the same score, ${ep.value}, ${ep.count} times in a row from ${fmtTime(ep.start)}. The sensor may be stuck.`,
+          detail: `${d.id} reported the same air quality, ${ep.value}, ${ep.count} times in a row from ${fmtTime(ep.start)}. The sensor may be stuck.`,
           start: ep.start,
           end: ep.end,
           related: [d.id],
@@ -719,7 +716,7 @@ export function computeAlerts({
     );
   }
 
-  // Fire spread, from the first time each sensor crossed the alert level in the window.
+  // Fire spread, from the first time each sensor raised a fire alert in the window.
   const arrivals = [];
   for (const d of devices) {
     const p = position.get(d.id);
@@ -741,7 +738,7 @@ export function computeAlerts({
         subject: "front",
         subjectKind: "fleet",
         title: `Fire front moving ${spread.compass} at ${spread.kmh.toFixed(1)} km/h`,
-        detail: `From ${spread.n} sensors crossing ${rules.alertLevel} between ${fmtTime(spread.first)} and ${fmtTime(spread.last)} (fit R² ${spread.r2.toFixed(2)}).`,
+        detail: `From the fire alerts of ${spread.n} sensors between ${fmtTime(spread.first)} and ${fmtTime(spread.last)} (fit R² ${spread.r2.toFixed(2)}).`,
         start: spread.first,
         evidence: [
           ...spread.projections.map((x) => `Projected to reach ${x.site} around ${fmtClock(x.t)}, in ${fmtAge(x.t - now)}`),

@@ -123,7 +123,12 @@ function Queue({ alerts, statusFor, actions, now, selectedId, onSelect, onAct, o
   );
 }
 
-function Legend({ layers, spread, alertLevel }) {
+/** Devices with an open alert of this kind, folded ones included. */
+function openSubjects(alerts, kind) {
+  return new Set(alerts.flatMap((a) => [a, ...a.children]).filter((a) => a.kind === kind && a.end === null).map((a) => a.subject));
+}
+
+function Legend({ layers, spread }) {
   return (
     <div className="map-legend" aria-label="Map legend">
       {layers.risk &&
@@ -131,7 +136,6 @@ function Legend({ layers, spread, alertLevel }) {
           <span key={key} className="legend-item">
             <span className={`dot dot-${key}`} style={{ background: b.colour }} />
             {b.label}
-            {key === "elevated" ? ` (${Math.ceil(alertLevel * 0.6)}+)` : key === "over" ? ` (${alertLevel}+)` : ""}
           </span>
         ))}
       <span className="legend-item">
@@ -161,14 +165,14 @@ function Legend({ layers, spread, alertLevel }) {
       {layers.spread && (
         <span className="legend-item">
           <span className="arrow" aria-hidden="true">→</span>
-          {spread?.ok ? "Estimated front" : `No front estimate: ${spread?.reason ?? "no sensor has crossed the alert level"}`}
+          {spread?.ok ? "Estimated front" : `No front estimate: ${spread?.reason ?? "no sensor has raised a fire alert"}`}
         </span>
       )}
     </div>
   );
 }
 
-function MapPanel({ mesh, summary, alertLevel, darkIds, suspectIds, feeds, overlay, spread, layers, setLayers, focus, now, onPickDevice, overlayRadiusKm }) {
+function MapPanel({ mesh, summary, risingIds, darkIds, suspectIds, feeds, overlay, spread, layers, setLayers, focus, now, onPickDevice, overlayRadiusKm }) {
   const [fitCommand, setFitCommand] = useState(null);
   const meshPoints = [...mesh.gateways.map((g) => g.position).filter(Boolean), ...mesh.sensors.filter((s) => s.position).map((s) => s.position)];
   const fit = (kind) => {
@@ -213,7 +217,7 @@ function MapPanel({ mesh, summary, alertLevel, darkIds, suspectIds, feeds, overl
         gateways={mesh.gateways}
         sensors={mesh.sensors}
         devices={summary.devices}
-        alertLevel={alertLevel}
+        risingIds={risingIds}
         darkIds={darkIds}
         suspectIds={suspectIds}
         hotspots={overlay.hotspots}
@@ -225,7 +229,7 @@ function MapPanel({ mesh, summary, alertLevel, darkIds, suspectIds, feeds, overl
         now={now}
         onPickDevice={onPickDevice}
       />
-      <Legend layers={layers} spread={spread} alertLevel={alertLevel} />
+      <Legend layers={layers} spread={spread} />
     </section>
   );
 }
@@ -522,7 +526,6 @@ export default function Alerts() {
     alertState,
     mesh,
     summary,
-    alertLevel,
     darkIds,
     feeds,
     overlay,
@@ -556,10 +559,8 @@ export default function Alerts() {
     [alerts]
   );
   const selected = alerts.find((a) => a.id === selectedId) ?? null;
-  const suspectIds = useMemo(
-    () => new Set(alerts.flatMap((a) => [a, ...a.children]).filter((a) => a.kind === "fire-damage" && a.end === null).map((a) => a.subject)),
-    [alerts]
-  );
+  const suspectIds = useMemo(() => openSubjects(alerts, "fire-damage"), [alerts]);
+  const risingIds = useMemo(() => openSubjects(alerts, "rapid-rise"), [alerts]);
   const focus = useMemo(() => {
     if (!selected) return null;
     const at = (id) => mesh.sensors.find((s) => s.device === id)?.position ?? mesh.gateways.find((g) => g.device === id)?.position;
@@ -622,7 +623,7 @@ export default function Alerts() {
           <MapPanel
             mesh={mesh}
             summary={summary}
-            alertLevel={alertLevel}
+            risingIds={risingIds}
             darkIds={darkIds}
             suspectIds={suspectIds}
             feeds={feeds}
