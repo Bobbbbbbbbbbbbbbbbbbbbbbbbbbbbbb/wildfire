@@ -22,14 +22,14 @@ const TIP_W = 176;
  * is a quiet line behind it. Hovering draws a dotted crosshair and reads out each device
  * at that moment, highest first.
  */
-export default function RiskChart({ devices, selectedId, start, end, height = 208 }) {
+export default function RiskChart({ devices, selectedId, start, end, height = 208, alertLevel = ALERT_SCORE }) {
   const [wrapRef, width] = useWidth();
   const [pointer, setPointer] = useState(null); // { px, py } — time is derived each render, so it tracks a sliding slice
 
   const span = Math.max(1, end - start);
   const visible = devices.map((d) => ({ ...d, pts: sliceRows(d.rows, start, end) })).filter((d) => d.pts.length);
   // A loop, not Math.max(...scores): a slice over the whole history can hold too many values to spread.
-  let peak = ALERT_SCORE;
+  let peak = alertLevel;
   for (const d of visible) for (const p of d.pts) if (p.t >= start && p.t <= end && p.score > peak) peak = p.score;
   const { top, values } = niceScale(peak);
 
@@ -105,9 +105,9 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
             </text>
           ))}
 
-          <line x1={PAD.left} x2={PAD.left + w} y1={y(ALERT_SCORE)} y2={y(ALERT_SCORE)} className="chart-ref" />
-          <text x={PAD.left + w} y={y(ALERT_SCORE) - 6} textAnchor="end" className="chart-ref-label">
-            Alert {ALERT_SCORE}
+          <line x1={PAD.left} x2={PAD.left + w} y1={y(alertLevel)} y2={y(alertLevel)} className="chart-ref" />
+          <text x={PAD.left + w} y={y(alertLevel) - 6} textAnchor="end" className="chart-ref-label">
+            Alert {alertLevel}
           </text>
 
           <g clipPath="url(#plot-clip)">

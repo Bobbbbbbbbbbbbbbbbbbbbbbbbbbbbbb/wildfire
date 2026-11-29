@@ -1,15 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
+import { SeverityBadge } from "../components/AlertCard";
 import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
-import useHeartbeats from "../components/useHeartbeats";
-import useLocations from "../components/useLocations";
-import { createClock } from "../lib/clock";
-import { darkGateways, meshFrom, splitByRegistry } from "../lib/mesh";
 import {
-  ALERT_SCORE,
   SILENT_AFTER_S,
   WINDOW_S,
   fmtAge,
@@ -17,8 +14,6 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
-  heartbeatInterval,
-  summarize,
 } from "../lib/telemetry";
 
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
@@ -67,7 +62,7 @@ function LockIcon({ locked }) {
 const sensorsPhrase = (n) => (n === 2 ? "both sensors" : `all ${n} sensors`);
 
 /** One or two sentences: what's over the alert level, what has gone quiet, and the rest. */
-function Finding({ summary, stalled, dark }) {
+export function Finding({ summary, stalled, dark, alertLevel }) {
   const { live, silent, highest, above, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
   if (stalled) {
@@ -77,7 +72,7 @@ function Finding({ summary, stalled, dark }) {
   if (above.length) {
     const d = above[0];
     sentences.push(
-      `${d.short} is at ${d.score}, above the alert level of ${ALERT_SCORE}${
+      `${d.short} is at ${d.score}, above the alert level of ${alertLevel}${
         above.length > 1 ? `, with ${above.length - 1} more over it` : ""
       }.`
     );
@@ -96,8 +91,8 @@ function Finding({ summary, stalled, dark }) {
     const change = fmtChange(highest.change);
     sentences.push(
       silent.length
-        ? `The other ${live.length} ${live.length === 1 ? "is" : "are"} below ${ALERT_SCORE}; highest is ${highest.short} at ${highest.score}.`
-        : `All ${live.length} reporting devices are below ${ALERT_SCORE}. Highest is ${highest.short} at ${highest.score}${
+        ? `The other ${live.length} ${live.length === 1 ? "is" : "are"} below ${alertLevel}; highest is ${highest.short} at ${highest.score}.`
+        : `All ${live.length} reporting devices are below ${alertLevel}. Highest is ${highest.short} at ${highest.score}${
             change ? `, ${change} on 1 min before` : ""
           }.`
     );
@@ -105,7 +100,7 @@ function Finding({ summary, stalled, dark }) {
   return sentences.join(" ");
 }
 
-function Kpis({ summary, interval }) {
+function Kpis({ summary, interval, alertLevel }) {
   const { live, devices, highest, mean, lastMinute } = summary;
   return (
     <section className="panel kpis" aria-label="Key figures">
@@ -133,7 +128,7 @@ function Kpis({ summary, interval }) {
       <div className="kpi">
         <span className="kpi-label">Mean score, reporting devices</span>
         <span className="kpi-value num">{mean === null ? <span className="dash">—</span> : mean.toFixed(1)}</span>
-        <span className="kpi-sub">Alert level {ALERT_SCORE}</span>
+        <span className="kpi-sub">Alert level {alertLevel}</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Heartbeats, last minute</span>
@@ -144,7 +139,7 @@ function Kpis({ summary, interval }) {
   );
 }
 
-function DeviceList({ summary, unregistered, selectedId, onSelect }) {
+function DeviceList({ summary, unregistered, selectedId, onSelect, alertLevel }) {
   // Silent devices stay in view: a sensor going dark can be the first sign of trouble.
   const [showSilent, setShowSilent] = useState(true);
   const { live, silent } = summary;
@@ -182,7 +177,7 @@ function DeviceList({ summary, unregistered, selectedId, onSelect }) {
                   title={d.id}
                 >
                   <span className="mono id">{d.short}</span>
-                  {d.score >= ALERT_SCORE && !d.silent && <span className="pill pill-negative">Over alert</span>}
+                  {d.score >= alertLevel && !d.silent && <span className="pill pill-negative">Over alert</span>}
                   {d.silent && <span className="pill pill-neutral">Silent</span>}
                 </button>
               </td>
@@ -251,7 +246,7 @@ function Feed({ interval }) {
   );
 }
 
-function Skeleton() {
+export function Skeleton() {
   return (
     <div className="skeleton" aria-busy="true" aria-label="Loading">
       <div className="panel kpis">
@@ -266,67 +261,48 @@ function Skeleton() {
   );
 }
 
-function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
-  if (error) {
-    return (
-      <span className="stamp stamp-error" role="status">
-        Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-        <button type="button" className="text-action" onClick={onRetry}>
-          Retry
-        </button>
-      </span>
-    );
-  }
-  if (stalled) {
-    return (
-      <span className="stamp stamp-warn num" role="status" title="The backend answers, but no device has reported">
-        Stalled · last heartbeat {fmtTime(newest)}
-      </span>
-    );
-  }
+/** The most pressing alerts, with a way to the Alerts tab. */
+function AlertBanner({ attention, onSelect }) {
+  if (!attention.length) return null;
+  const top = attention[0];
   return (
-    <span className="stamp num" role="status">
-      {paused ? "Paused" : "Live"}
-      {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-    </span>
+    <section className={`alert-banner is-${top.severity}`} aria-label="Alerts needing attention">
+      <SeverityBadge severity={top.severity} />
+      <span className="alert-banner-text">
+        <strong>{top.title}</strong> · {top.detail}
+        {attention.length > 1 ? ` ${attention.length - 1} more ${attention.length === 2 ? "alert needs" : "alerts need"} attention.` : ""}
+      </span>
+      <Link className="text-action" to="/alerts" onClick={() => onSelect(top.id)}>
+        Open alerts
+      </Link>
+    </section>
   );
 }
 
 export default function Home() {
-  const [clock] = useState(createClock);
-  const [paused, setPaused] = useState(false);
+  const {
+    header,
+    data,
+    summary,
+    readings,
+    unregistered,
+    interval,
+    stalled,
+    dark,
+    darkIds,
+    alertLevel,
+    locations,
+    attention,
+    setSelectedAlertId,
+  } = useOutletContext();
   const [picked, setPicked] = useState(null);
-  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-
-  const { gateways, registry } = useMemo(() => meshFrom(locations), [locations]);
-  const { accepted: readings, unregistered } = useMemo(
-    () => splitByRegistry(allReadings ?? [], registry),
-    [allReadings, registry]
-  );
-  const summary = useMemo(() => summarize(readings, now), [readings, now]);
-  const interval = useMemo(() => heartbeatInterval(summary.live), [summary]);
-
-  // The backend answers but nothing has reported for longer than the silence threshold:
-  // either every device lost contact or the backend stopped receiving from the broker.
-  const stalled =
-    !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
-      ? { since: summary.newest, age: now - summary.newest }
-      : null;
-  const isStalled = stalled !== null;
-  const dark = useMemo(
-    () => (isStalled ? [] : darkGateways(gateways, summary.devices)),
-    [isStalled, gateways, summary]
-  );
-  const darkIds = useMemo(() => new Set(dark.map((g) => g.gateway)), [dark]);
-
-  const selectedId =
-    summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
+  const { now } = data;
+  const selectedId = summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const silentIds = useMemo(() => new Set(summary.silent.map((d) => d.id)), [summary]);
+  const silentIds = new Set(summary.silent.map((d) => d.id));
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -335,35 +311,18 @@ export default function Home() {
 
   return (
     <main className="canvas">
-      <header className="title-row">
-        <div>
-          <p className="scope">Wildfire IoT · minikube</p>
-          <h1>Sensor overview</h1>
-          <p className="finding">
-            {allReadings ? <Finding summary={summary} stalled={stalled} dark={dark} /> : "Connecting to the backend…"}
-          </p>
-        </div>
-        <div className="title-actions">
-          <Stamp
-            error={error}
-            stalled={stalled}
-            paused={paused}
-            lastGood={lastGood}
-            newest={summary.newest}
-            onRetry={retry}
-          />
-          <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-            {paused ? "Resume" : "Pause"}
-          </button>
-        </div>
-      </header>
+      {header(
+        "Sensor overview",
+        data.readings ? <Finding summary={summary} stalled={stalled} dark={dark} alertLevel={alertLevel} /> : "Connecting to the backend…"
+      )}
+      <AlertBanner attention={attention} onSelect={setSelectedAlertId} />
 
-      {allReadings === null && !error ? (
+      {data.readings === null && !data.error ? (
         <Skeleton />
       ) : (
         <div className="grid">
           <ErrorBoundary name="Key figures" wide>
-            <Kpis summary={summary} interval={interval} />
+            <Kpis summary={summary} interval={interval} alertLevel={alertLevel} />
           </ErrorBoundary>
 
           <ErrorBoundary name="Risk chart">
@@ -391,6 +350,7 @@ export default function Home() {
                 start={slice.start}
                 end={slice.end}
                 height={208}
+                alertLevel={alertLevel}
               />
               <div className="slice-block">
                 <TimeSlice
@@ -401,6 +361,7 @@ export default function Home() {
                   start={slice.start}
                   end={slice.end}
                   onChange={slice.setRange}
+                  alertLevel={alertLevel}
                 />
                 <div className="slice-bar">
                   <span className="slice-range num">
@@ -429,20 +390,26 @@ export default function Home() {
           </ErrorBoundary>
 
           <ErrorBoundary name="Devices">
-            <DeviceList summary={summary} unregistered={unregistered} selectedId={selectedId} onSelect={setPicked} />
+            <DeviceList
+              summary={summary}
+              unregistered={unregistered}
+              selectedId={selectedId}
+              onSelect={setPicked}
+              alertLevel={alertLevel}
+            />
           </ErrorBoundary>
           <ErrorBoundary name="Network location" wide>
             <LocationPanel
-              locations={locations}
-              error={locError}
+              locations={locations.locations}
+              error={locations.error}
               selectedId={selectedId}
               selectedGateway={pickedGateway}
               silentIds={silentIds}
               darkIds={darkIds}
               stalled={Boolean(stalled)}
               onSelect={setPicked}
-              onCheck={checkLocation}
-              checking={checking}
+              onCheck={locations.check}
+              checking={locations.checking}
             />
           </ErrorBoundary>
           <ErrorBoundary name="Latest heartbeats">
