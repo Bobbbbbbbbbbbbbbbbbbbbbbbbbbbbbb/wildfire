@@ -40,32 +40,40 @@ keep `./run.sh` (and its port-forward) running.
 
 ## Alerts and map overlays
 
-The Alerts tab (`/alerts`) works out alerts in the browser from the heartbeat log, the mesh
-layout and two public feeds; the backend is unchanged.
+The Alerts tab (`/alerts`) works out alerts in the browser from the heartbeat log, the
+backend's mesh state (`GET /meshes`), the mesh layout and two public feeds.
 
-- **Over alert level**: a score at or above the alert level for 3 readings in a row. It clears
-  only below the clear level (hysteresis), never just because the sensor went quiet.
-- **Rapid rise**: 25 or more in a minute, twice in a row.
-- **Silence**: no heartbeat for 15 s. A sensor that went quiet while high, rising, or beside a
-  hot neighbour, and stays quiet for a minute, is treated as possible fire damage.
-- **Dark cluster**: every sensor behind a gateway silent, so the gateway or its uplink may be
-  down, or the cluster burnt over if readings were high. Its sensors' alerts fold into it.
+- **Fire alert**: the sensor's own (`fireAlertStatus` 2). Each sensor learns its clean air and
+  alerts once several readings in a row are well above it, so the dashboard keeps no alert
+  level of its own. The alert lasts until a heartbeat without it, never just until the sensor
+  goes quiet.
+- **Rapid rise**: air quality up 25 IAQ or more in a minute, twice in a row: an early warning
+  before the sensor's own alert.
+- **Silence**: no heartbeat for 15 s. A sensor that went quiet in a fire alert, while rising,
+  or beside an alerting neighbour, and stays quiet for a minute, is treated as possible fire
+  damage.
+- **Dark cluster**: every sensor in a mesh silent. The backend says whether the gateway is down
+  (the link, so the sensors may be fine) or still up (the trouble is in the area); after high
+  readings the cluster may have burnt over. Its sensors' alerts fold into it. A gateway that's
+  down is raised even when its sensors never reported.
+- **Wider outage**: several gateways down at once, more likely the network than the field.
 - **No heartbeats from any device**: more likely the backend or broker than the field.
 - **Data quality**: stuck readings, one-reading spikes, duplicate heartbeats (another client
-  publishing under a sensor's name), and devices that aren't in the gateway registry.
+  publishing under a sensor's name), and devices that aren't in `topology.json`.
 - **Outside data**: satellite hotspots and VicEmergency fire incidents and warnings near the
   mesh, and an Extreme or Catastrophic fire danger rating or total fire ban in your district.
 
-A sensor alert is critical when a neighbour within 800 m agrees or a satellite hotspot is
-within 3 km, and on Extreme, Catastrophic and total fire ban days. Once three sensors have
-crossed the alert level, a plane fitted to their crossing times gives the front's direction
-and speed; the map draws it and the projected arrival at the next cluster.
+A sensor alert is critical when a neighbour within 800 m is also alerting or rising, or a
+satellite hotspot is within 3 km, and on Extreme, Catastrophic and total fire ban days. Once
+three sensors have raised fire alerts, a plane fitted to their alert times gives the front's
+direction and speed; the map draws it and the projected arrival at the next cluster. The map
+colours sensors Fire alert, Rising or Normal, and marks a gateway that's down in red.
 
-Thresholds, the fire district (default Central) and map layers are set on the tab. Rules,
-acknowledgements (who and when), alert history and notification settings are kept in the
-browser's localStorage until the backend can store them, so each browser has its own.
-Notifications are desktop notifications and a chime from an open tab; SMS and email need the
-backend.
+Rules (rapid rise, neighbours, data quality, outside data), the fire district (default
+Central) and map layers are set on the tab. Rules, acknowledgements (who and when), alert
+history and notification settings are kept in the browser's localStorage until the backend
+can store them, so each browser has its own. Notifications are desktop notifications and a
+chime from an open tab; SMS and email need the backend.
 
 ### Outside data
 
