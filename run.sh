@@ -1,4 +1,14 @@
 #!/bin/bash
+# Builds the images, loads them into minikube, deploys everything, waits for it to come
+# up, then serves the dashboard on http://localhost:8000.
+set -euo pipefail
+
+# Without a running minikube every image load and kubectl call fails in turn. Stop here instead.
+if ! minikube status >/dev/null 2>&1; then
+  echo "minikube isn't running. Start it with: minikube start" >&2
+  exit 1
+fi
+
 docker build -t wildfire-backend ./backend
 docker build -t wildfire-device ./device
 docker build -t wildfire-web ./web
