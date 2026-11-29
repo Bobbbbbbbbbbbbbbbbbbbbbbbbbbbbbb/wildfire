@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, decimate, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
+import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
 
 /** A log row as the backend stores it: the sensor's Dryad-style heartbeat, as its gateway relayed it. */
 const row = (device, timestamp, score, fire = false) => ({
@@ -108,5 +108,18 @@ describe("decimate", () => {
   it("leaves short series alone", () => {
     const few = rows.slice(0, 50);
     assert.equal(decimate(few, start, end, 100), few);
+  });
+});
+
+describe("linePath", () => {
+  it("lifts the pen across gaps longer than the threshold", () => {
+    const pts = [
+      { t: 0, score: 1 },
+      { t: 5, score: 2 },
+      { t: 40, score: 3 },
+      { t: 45, score: 4 },
+    ];
+    const d = linePath(pts, (t) => t, (v) => v, 15);
+    assert.equal(d, "M0.0,1.0L5.0,2.0M40.0,3.0L45.0,4.0");
   });
 });

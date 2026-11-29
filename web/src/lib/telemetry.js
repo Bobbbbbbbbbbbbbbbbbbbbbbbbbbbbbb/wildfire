@@ -261,6 +261,20 @@ export function decimate(rows, start, end, buckets) {
   return out;
 }
 
+/**
+ * SVG path through the readings. A gap longer than `gap` seconds lifts the pen, so a
+ * silent spell shows as a break in the line rather than a straight bridge across it.
+ */
+export function linePath(pts, x, y, gap = SILENT_AFTER_S) {
+  let d = "";
+  let prev = null;
+  for (const p of pts) {
+    d += `${!prev || p.t - prev.t > gap ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`;
+    prev = p;
+  }
+  return d;
+}
+
 /** The reading nearest to t, if one lies within tolerance seconds. */
 export function readingNear(rows, t, tolerance) {
   const i = lowerBound(rows, t);

@@ -1,6 +1,17 @@
 import { useState } from "react";
 import useWidth from "./useWidth";
-import { decimate, fmtClock, fmtTime, niceRange, readingNear, shortId, sliceRows, timeTicks } from "../lib/telemetry";
+import {
+  SILENT_AFTER_S,
+  decimate,
+  fmtClock,
+  fmtTime,
+  linePath,
+  niceRange,
+  readingNear,
+  shortId,
+  sliceRows,
+  timeTicks,
+} from "../lib/telemetry";
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 36 };
 const TIP_W = 176;
@@ -38,19 +49,18 @@ export default function RiskChart({ devices, selectedId, start, end, height = 20
   const fmtTick = step < 60 ? fmtTime : fmtClock;
   const labels = ticks.filter((t) => x(t) > PAD.left + 18 && x(t) < PAD.left + w - 18);
 
-  // Wide slices hold more readings than pixels: keep each pixel's low and high.
+  // Wide slices hold more readings than pixels: keep each pixel's low and high. Silent
+  // spells longer than that break the line instead of being bridged.
   const buckets = Math.max(1, w);
+  const gap = Math.max(SILENT_AFTER_S, (2.5 * span) / buckets);
   const at = (p) => `${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`;
-  const path = (pts) =>
-    decimate(pts, start, end, buckets)
-      .map((p, i) => `${i ? "L" : "M"}${at(p)}`)
-      .join("");
-  // Only the stretches leading into a fire-alert reading.
+  const path = (pts) => linePath(decimate(pts, start, end, buckets), x, y, gap);
+  // Only the stretches leading into a fire-alert reading, and never across a silent spell.
   const firePath = (pts) => {
     const kept = decimate(pts, start, end, buckets);
     let d = "";
     for (let i = 1; i < kept.length; i++) {
-      if (kept[i].fire) d += `M${at(kept[i - 1])}L${at(kept[i])}`;
+      if (kept[i].fire && kept[i].t - kept[i - 1].t <= gap) d += `M${at(kept[i - 1])}L${at(kept[i])}`;
     }
     return d;
   };
