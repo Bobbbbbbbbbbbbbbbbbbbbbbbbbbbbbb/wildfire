@@ -3,6 +3,7 @@ import L from "leaflet";
 import { useEffect, useMemo, useRef } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { boundsAround, offsetPoint } from "../lib/geo";
+import { meshState } from "../lib/mesh";
 import { BANDS, HOTSPOT_COLOUR, WARNING_COLOURS, bandOf } from "../lib/risk";
 import { fmtAge, fmtClock, fmtTime } from "../lib/telemetry";
 
@@ -38,7 +39,7 @@ const WARNING_DASH = { emergency: null, "watch-act": "8 5", advice: "2 5" };
 
 const GATEWAY_ICONS = {
   idle: L.divIcon({ className: "gw-icon", iconSize: [12, 12] }),
-  dark: L.divIcon({ className: "gw-icon is-dark", iconSize: [12, 12] }),
+  down: L.divIcon({ className: "gw-icon is-down", iconSize: [14, 14] }),
 };
 
 // Text labels as icons, cached so re-renders hand Leaflet the same icon and it leaves the DOM alone.
@@ -155,7 +156,7 @@ function Spread({ spread }) {
 }
 
 /**
- * The situation: the mesh coloured by risk, dark gateways, the estimated fire front, and
+ * The situation: the mesh coloured by risk, gateways the backend reports down, the estimated fire front, and
  * outside evidence (satellite hotspots, VicEmergency incidents and warnings) around it.
  */
 export default function SituationMap({
@@ -163,7 +164,7 @@ export default function SituationMap({
   sensors,
   devices,
   risingIds = new Set(),
-  darkIds,
+  meshes = [],
   suspectIds,
   hotspots,
   incidents,
@@ -175,6 +176,7 @@ export default function SituationMap({
   onPickDevice,
 }) {
   const byId = useMemo(() => new Map(devices.map((d) => [d.id, d])), [devices]);
+  const stateOf = useMemo(() => new Map(meshes.map((m) => [m.gateway.id, m.classification])), [meshes]);
   const placed = sensors.filter((s) => s.position);
   const gatewayAt = useMemo(() => Object.fromEntries(gateways.map((g) => [g.device, g.position])), [gateways]);
   const meshPoints = [...gateways.map((g) => g.position).filter(Boolean), ...placed.map((s) => s.position)];
@@ -326,14 +328,17 @@ export default function SituationMap({
 
         {gateways
           .filter((g) => g.position)
-          .map((g) => (
-            <Marker key={g.device} position={ll(g.position)} icon={darkIds.has(g.device) ? GATEWAY_ICONS.dark : GATEWAY_ICONS.idle} keyboard={false}>
-              <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
-                {g.device}
-                {darkIds.has(g.device) ? " · sensors silent" : ""}
-              </Tooltip>
-            </Marker>
-          ))}
+          .map((g) => {
+            const state = stateOf.get(g.device);
+            return (
+              <Marker key={g.device} position={ll(g.position)} icon={state === "mesh-outage" ? GATEWAY_ICONS.down : GATEWAY_ICONS.idle} keyboard={false}>
+                <Tooltip direction="left" offset={[-8, 0]} permanent className="map-label map-label-gw">
+                  {g.device}
+                  {meshState(state).short && ` · ${meshState(state).short}`}
+                </Tooltip>
+              </Marker>
+            );
+          })}
 
         {layers.spread && spread?.ok && <Spread spread={spread} />}
 

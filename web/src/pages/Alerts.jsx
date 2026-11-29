@@ -172,7 +172,7 @@ function Legend({ layers, spread }) {
   );
 }
 
-function MapPanel({ mesh, summary, risingIds, darkIds, suspectIds, feeds, overlay, spread, layers, setLayers, focus, now, onPickDevice, overlayRadiusKm }) {
+function MapPanel({ mesh, meshes, summary, risingIds, suspectIds, feeds, overlay, spread, layers, setLayers, focus, now, onPickDevice, overlayRadiusKm }) {
   const [fitCommand, setFitCommand] = useState(null);
   const meshPoints = [...mesh.gateways.map((g) => g.position).filter(Boolean), ...mesh.sensors.filter((s) => s.position).map((s) => s.position)];
   const fit = (kind) => {
@@ -218,7 +218,7 @@ function MapPanel({ mesh, summary, risingIds, darkIds, suspectIds, feeds, overla
         sensors={mesh.sensors}
         devices={summary.devices}
         risingIds={risingIds}
-        darkIds={darkIds}
+        meshes={meshes}
         suspectIds={suspectIds}
         hotspots={overlay.hotspots}
         incidents={overlay.incidents}
@@ -526,7 +526,7 @@ export default function Alerts() {
     alertState,
     mesh,
     summary,
-    darkIds,
+    meshes,
     feeds,
     overlay,
     rules,
@@ -624,7 +624,7 @@ export default function Alerts() {
             mesh={mesh}
             summary={summary}
             risingIds={risingIds}
-            darkIds={darkIds}
+            meshes={meshes}
             suspectIds={suspectIds}
             feeds={feeds}
             overlay={overlay}

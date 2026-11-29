@@ -201,6 +201,49 @@ describe("computeAlerts", () => {
     assert.deepEqual(gw.children.map((c) => c.subject).sort(), ["device-6", "device-7"]);
   });
 
+  // The backend's view of each mesh (GET /meshes), as far as the alerts use it.
+  const meshFor = (gw, classification, lastSeen) => ({
+    postcode: gw,
+    suburb: { "gateway-0": "Strath Creek", "gateway-1": "Humevale", "gateway-2": "Kinglake" }[gw],
+    label: gw,
+    classification,
+    gateway: { id: gw, state: classification === "mesh-outage" ? "down" : "up", lastSeen },
+    sensors: CLUSTERS[gw].sensors.map(([id]) => ({ id })),
+  });
+
+  it("tells a gateway that's down from sensors lost while their gateway is up", () => {
+    const now = 600;
+    const readings = history(now, (id, t) => (["device-6", "device-7"].includes(id) && t > 300 ? null : 10));
+    const down = run(readings, now, { meshes: [meshFor("gateway-2", "mesh-outage", 302)] }).alerts[0];
+    assert.deepEqual([down.kind, down.title, down.severity], ["gateway-dark", "gateway-2 is down", "warning"]);
+    assert.match(down.detail, /the link, not the sensors/);
+
+    const lost = run(readings, now, { meshes: [meshFor("gateway-2", "sensors-lost", 598)] }).alerts[0];
+    assert.equal(lost.title, "Every sensor in Kinglake is silent");
+    assert.match(lost.detail, /gateway-2 is still up/);
+    assert.equal(lost.id, down.id, "the same spell, whatever the backend calls it");
+  });
+
+  it("raises a gateway that's down even when its sensors never reported", () => {
+    const now = 600;
+    const result = run(history(now, () => 10, ALL.filter((id) => !["device-6", "device-7"].includes(id))), now, {
+      meshes: [meshFor("gateway-2", "mesh-outage", 20)],
+    });
+    assert.deepEqual(kinds(result), ["gateway-dark:gateway-2"]);
+    assert.deepEqual(result.alerts[0].children.map((c) => `${c.kind}:${c.subject}`).sort(), ["never-heard:device-6", "never-heard:device-7"]);
+  });
+
+  it("folds several gateways down at once into one wider outage", () => {
+    const now = 600;
+    const quiet = ["device-0", "device-1", "device-2", "device-6", "device-7"];
+    const readings = history(now, (id, t) => (quiet.includes(id) && t > 300 ? null : 10));
+    const meshes = [meshFor("gateway-0", "mesh-outage", 302), meshFor("gateway-1", "ok", 598), meshFor("gateway-2", "mesh-outage", 303)];
+    const result = run(readings, now, { meshes, widerOutage: true });
+    assert.deepEqual(kinds(result), ["wider-outage:network"]);
+    assert.deepEqual(result.alerts[0].children.map((c) => c.subject).sort(), ["gateway-0", "gateway-2"]);
+    assert.equal(result.alerts[0].title, "Wider outage: 2 locations cut off");
+  });
+
   it("treats a sensor going quiet in a fire alert as possible fire damage", () => {
     const now = 600;
     const result = run(history(now, (id, t) => (id === "device-4" ? (t > 300 ? null : t >= 240 ? 60 : 10) : 10)), now);

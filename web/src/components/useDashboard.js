@@ -70,7 +70,6 @@ export default function useDashboard() {
     () => (isStalled ? [] : meshes.filter((m) => m.classification === "sensors-lost" || m.classification === "mesh-outage")),
     [isStalled, meshes]
   );
-  const darkIds = useMemo(() => new Set(cutOff.map((m) => m.gateway.id)), [cutOff]);
 
   // Outside data around the mesh: fetched for whichever radius is wider, the map's or the alerts'.
   const meshPoints = useMemo(
@@ -107,8 +106,10 @@ export default function useDashboard() {
             hotspots: feeds.hotspots.items,
             incidents: feeds.vic.items,
             danger,
+            meshes,
+            widerOutage,
           }),
-    [ready, summary, mesh, unregistered, now, rules, feeds.hotspots.items, feeds.vic.items, danger]
+    [ready, summary, mesh, unregistered, now, rules, feeds.hotspots.items, feeds.vic.items, danger, meshes, widerOutage]
   );
 
   const alertState = useAlertState(result.alerts, now, clock, ready);
@@ -140,7 +141,6 @@ export default function useDashboard() {
     unregistered,
     interval,
     cutOff,
-    darkIds,
     meshes,
     widerOutage,
     meshesDown,

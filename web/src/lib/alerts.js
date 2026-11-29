@@ -282,6 +282,8 @@ export function computeAlerts({
   hotspots = [],
   incidents = [],
   danger = null,
+  meshes = [],
+  widerOutage = false,
 }) {
   const alerts = [];
   const position = new Map();
@@ -461,12 +463,38 @@ export function computeAlerts({
     }
   }
 
-  // A gateway whose heard sensors are all quiet at once.
+  // A gateway whose heard sensors are all quiet at once. While it lasts, the backend's mesh
+  // state (GET /meshes) says whether the gateway itself is up: if it is, the trouble is the
+  // area, not the link.
   const intervalsOf = (id) => (eps.get(id)?.silent ?? []).map((s) => [s.start, s.end ?? Infinity]);
+  const meshOf = new Map(meshes.map((m) => [m.gateway.id, m]));
   const gatewayAlerts = [];
   for (const g of gateways) {
     const members = (g.sensors ?? []).filter((id) => eps.has(id));
-    if (members.length < 2) continue;
+    const mesh = meshOf.get(g.device);
+    if (members.length < 2) {
+      // Nothing to read from its sensors' silence, but the backend can still say the gateway is down.
+      if (mesh?.classification === "mesh-outage" && mesh.gateway.lastSeen) {
+        const unheard = alerts.filter((a) => a.kind === "never-heard" && a.gateway === g.device);
+        for (const c of unheard) folded.add(c.id);
+        const a = make({
+          kind: "gateway-dark",
+          severity: "warning",
+          subject: g.device,
+          subjectKind: "gateway",
+          title: `${g.device} is down`,
+          detail: `${g.device} (${mesh.suburb ?? g.site ?? g.device}) was last heard at ${fmtTime(mesh.gateway.lastSeen)}, so none of its sensors can be heard. That's the link, not the sensors: they may be fine.`,
+          start: mesh.gateway.lastSeen,
+          related: [g.device, ...(g.sensors ?? [])],
+          position: g.position ?? null,
+          gateway: g.device,
+          children: unheard,
+        });
+        gatewayAlerts.push(a);
+        alerts.push(a);
+      }
+      continue;
+    }
     let common = intervalsOf(members[0]);
     for (const id of members.slice(1)) common = intersectIntervals(common, intervalsOf(id));
     for (const [s, e] of common) {
@@ -478,15 +506,32 @@ export function computeAlerts({
       if (g.status === "unavailable" && g.checkedAt >= s - 60) {
         evidence.push(`The network couldn't locate its SIM at ${fmtTime(g.checkedAt)}${g.error?.code ? ` (${g.error.code.split(".").pop()})` : ""}`);
       }
+      // The backend's view holds for the spell that's still going on, not for past ones.
+      const state = e === Infinity ? mesh?.classification : null;
+      const where = mesh?.suburb ?? g.site ?? g.device;
+      const why =
+        state === "mesh-outage"
+          ? damage
+            ? `Readings were high before it went quiet, and ${g.device} is down too: the area may have been damaged by fire.`
+            : `${g.device} itself is down, so this is the link, not the sensors: they may be fine.`
+          : state === "sensors-lost"
+            ? damage
+              ? `${g.device} is still up, so the sensors themselves went quiet after high readings: they may have been damaged by fire.`
+              : `${g.device} is still up, so the trouble is in the area, not the link.`
+            : damage
+              ? "Readings were high before it went quiet: the cluster may have been damaged by fire."
+              : "The gateway or its uplink may be down.";
       const a = make({
         kind: "gateway-dark",
         severity: damage ? "critical" : "warning",
         subject: g.device,
         subjectKind: "gateway",
-        title: damage ? "Cluster went dark while readings were high" : `Every sensor behind ${g.device} is silent`,
-        detail: `${listNames(members)} (${g.site ?? g.device}) all stopped reporting by ${fmtTime(s)}. ${
-          damage ? "Readings were high before it went quiet: the cluster may have been damaged by fire." : "The gateway or its uplink may be down."
-        }`,
+        title: damage
+          ? "Cluster went dark while readings were high"
+          : state === "mesh-outage"
+            ? `${g.device} is down`
+            : `Every sensor ${state === "sensors-lost" ? `in ${where}` : `behind ${g.device}`} is silent`,
+        detail: `${listNames(members)} (${where}) all stopped reporting by ${fmtTime(s)}. ${why}`,
         start: s,
         end: e === Infinity ? null : e,
         evidence,
@@ -528,6 +573,30 @@ export function computeAlerts({
         })
       );
     }
+  }
+
+  // Several gateways down at once, as the backend sees it, points at the network rather than
+  // the field. Not while every device is quiet: that's the stalled feed above.
+  const stalledNow = alerts.some((a) => a.kind === "feed-stalled" && a.end === null);
+  const down = meshes.filter((m) => m.classification === "mesh-outage" && m.gateway.lastSeen);
+  if (widerOutage && down.length > 1 && !stalledNow) {
+    const ids = new Set(down.map((m) => m.gateway.id));
+    const children = gatewayAlerts.filter((a) => ids.has(a.subject) && a.end === null && !folded.has(a.id));
+    for (const c of children) folded.add(c.id);
+    alerts.push(
+      make({
+        kind: "wider-outage",
+        severity: children.some((c) => c.severity === "critical") ? "critical" : "warning",
+        subject: "network",
+        subjectKind: "fleet",
+        title: `Wider outage: ${down.length} locations cut off`,
+        detail: `${listNames(down.map((m) => m.gateway.id))} are down at once. Several meshes failing together points at the network rather than the field: check the Outages page for these locations.`,
+        start: Math.min(...down.map((m) => m.gateway.lastSeen)),
+        evidence: down.map((m) => `${m.label ?? m.suburb}: ${m.gateway.id} last heard ${fmtTime(m.gateway.lastSeen)}`),
+        related: [...ids],
+        children,
+      })
+    );
   }
 
   // Data quality.
