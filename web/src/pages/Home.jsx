@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
+import useMeshes from "../components/useMeshes";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import {
@@ -15,6 +17,7 @@ import {
   parseLogs,
   summarize,
 } from "../lib/telemetry";
+import { meshState } from "../lib/mesh";
 
 const POLL_MS = 1000;
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
@@ -155,11 +158,60 @@ function Kpis({ summary }) {
   );
 }
 
-function DeviceList({ summary, selectedId, onSelect }) {
+function DeviceRow({ d, selectedId, onSelect }) {
+  return (
+    <tr className={`${d.silent ? "is-silent" : ""} ${d.id === selectedId ? "is-selected" : ""}`}>
+      <td>
+        <button
+          type="button"
+          className="row-select"
+          onClick={() => onSelect(d.id)}
+          aria-pressed={d.id === selectedId}
+          title={d.id}
+        >
+          <span className="mono id">{d.short}</span>
+          {d.fire && !d.silent && <span className="pill pill-negative">Fire alert</span>}
+          {d.silent && <span className="pill pill-neutral">Silent</span>}
+        </button>
+      </td>
+      <td className="num strong">{d.score}</td>
+      <td className="num muted">{fmtChange(d.change) ?? "—"}</td>
+      <td className="num muted">{fmtAge(d.age)}</td>
+    </tr>
+  );
+}
+
+// A mesh is one location (postcode): its sensors and the gateway that carries them.
+function MeshHeader({ mesh }) {
+  const st = meshState(mesh.classification);
+  return (
+    <tr className="mesh-row">
+      <th colSpan={4} scope="colgroup">
+        <span className="mesh-name">{mesh.suburb}</span>
+        <span className="mono muted">{mesh.postcode}</span>
+        <span className={`pill ${st.pill}`}>{st.label}</span>
+        {mesh.gateway.state === "down" && <span className="muted">gateway {mesh.gateway.id} down</span>}
+        <Link className="text-action mesh-link" to={`/outages?location=${encodeURIComponent(mesh.label)}`}>
+          Outages
+        </Link>
+      </th>
+    </tr>
+  );
+}
+
+function DeviceList({ summary, meshes, selectedId, onSelect }) {
   const [showSilent, setShowSilent] = useState(false);
   const live = summary.devices.filter((d) => !d.silent);
   const silent = summary.devices.filter((d) => d.silent);
-  const rows = showSilent ? summary.devices : live;
+  const visible = (ds) => (showSilent ? ds : ds.filter((d) => !d.silent));
+
+  // One group per mesh, then whatever no mesh claims. With no meshes (backend not
+  // answering /meshes) this is a single ungrouped list, as before.
+  const meshOf = new Map(meshes.flatMap((m) => m.sensors.map((s) => [s.id, m.postcode])));
+  const groups = [
+    ...meshes.map((m) => ({ mesh: m, devices: summary.devices.filter((d) => meshOf.get(d.id) === m.postcode) })),
+    { mesh: null, devices: summary.devices.filter((d) => !meshOf.has(d.id)) },
+  ].filter((g) => g.mesh || g.devices.length);
 
   return (
     <section className="panel devices" aria-labelledby="devices-title">
@@ -177,30 +229,25 @@ function DeviceList({ summary, selectedId, onSelect }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((d) => (
-            <tr
-              key={d.id}
-              className={`${d.silent ? "is-silent" : ""} ${d.id === selectedId ? "is-selected" : ""}`}
-            >
-              <td>
-                <button
-                  type="button"
-                  className="row-select"
-                  onClick={() => onSelect(d.id)}
-                  aria-pressed={d.id === selectedId}
-                  title={d.id}
-                >
-                  <span className="mono id">{d.short}</span>
-                  {d.fire && !d.silent && <span className="pill pill-negative">Fire alert</span>}
-                  {d.silent && <span className="pill pill-neutral">Silent</span>}
-                </button>
-              </td>
-              <td className="num strong">{d.score}</td>
-              <td className="num muted">{fmtChange(d.change) ?? "—"}</td>
-              <td className="num muted">{fmtAge(d.age)}</td>
-            </tr>
-          ))}
-          {!rows.length && (
+          {groups.map((g) => {
+            const rows = visible(g.devices);
+            return (
+              <Fragment key={g.mesh?.postcode ?? "ungrouped"}>
+                {g.mesh && <MeshHeader mesh={g.mesh} />}
+                {rows.map((d) => (
+                  <DeviceRow key={d.id} d={d} selectedId={selectedId} onSelect={onSelect} />
+                ))}
+                {g.mesh && !rows.length && (
+                  <tr>
+                    <td colSpan={4} className="empty-row">
+                      No device in {g.mesh.suburb} is reporting right now.
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+          {!groups.length && (
             <tr>
               <td colSpan={4} className="empty-row">
                 No device is reporting right now.
@@ -275,6 +322,7 @@ export default function Home() {
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
+  const { meshes, widerOutage, meshesDown } = useMeshes(paused);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
@@ -288,7 +336,15 @@ export default function Home() {
           <div>
             <p className="scope">Wildfire IoT · minikube</p>
             <h1>Sensor overview</h1>
-            <p className="finding">{raw ? <Finding summary={summary} /> : "Connecting to the backend…"}</p>
+            <p className="finding">
+              {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
+              {widerOutage && (
+                <>
+                  {" "}
+                  <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
+                </>
+              )}
+            </p>
           </div>
           <div className="title-actions">
             {error ? (
@@ -317,6 +373,7 @@ export default function Home() {
             <Kpis summary={summary} />
             <LocationPanel
               locations={locations}
+              meshes={meshes}
               error={locError}
               selectedId={selectedId}
               selectedGateway={pickedGateway}
@@ -388,7 +445,7 @@ export default function Home() {
               </div>
             </section>
 
-            <DeviceList summary={summary} selectedId={selectedId} onSelect={setPicked} />
+            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} />
             <HeartbeatLog readings={readings} />
             <Feed />
           </div>

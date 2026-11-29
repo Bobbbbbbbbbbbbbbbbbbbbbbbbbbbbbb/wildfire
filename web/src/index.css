@@ -768,6 +768,9 @@ h1 {
 .map .gw-icon.is-active {
   background: var(--data);
 }
+.map .gw-icon.is-down {
+  background: var(--pill-negative-ink);
+}
 .map .leaflet-tooltip.map-label-gw {
   color: var(--muted);
 }
@@ -1131,4 +1134,30 @@ h1 {
   .outage-tab-label::after {
     transition: none;
   }
+}
+/* Mesh grouping: a header row per location in the Devices table, and the id + state pill in the location list. */
+.devices .mesh-row th {
+  display: table-cell;
+  padding-top: 14px;
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+}
+.devices .mesh-row th > * {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.devices .mesh-row .mesh-name {
+  color: var(--text);
+  font-size: 13px;
+}
+.devices .mesh-row .mesh-link {
+  margin: 0 0 0 auto;
+  padding: 0;
+  float: right;
+}
+.loc-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
