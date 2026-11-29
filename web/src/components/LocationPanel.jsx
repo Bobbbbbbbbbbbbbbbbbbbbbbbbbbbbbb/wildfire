@@ -4,7 +4,16 @@ import { fmtTime } from "../lib/telemetry";
 
 const ERROR_TEXT = {
   "LOCATION_RETRIEVAL.UNABLE_TO_LOCATE": "Network can't locate it",
+  "LOCATION_RETRIEVAL.UNABLE_TO_FULFILL_MAX_AGE": "No recent enough fix",
+  "LOCATION_RETRIEVAL.UNABLE_TO_FULFILL_MAX_SURFACE": "Area too large",
   IDENTIFIER_NOT_FOUND: "SIM not on an account",
+  INVALID_ARGUMENT: "Bad request",
+  UNAUTHENTICATED: "Token missing or expired",
+  PERMISSION_DENIED: "Token lacks permission",
+  SERVICE_NOT_APPLICABLE: "Not available for this SIM",
+  MISSING_IDENTIFIER: "No SIM given",
+  UNSUPPORTED_IDENTIFIER: "ID type not supported",
+  UNNECESSARY_IDENTIFIER: "SIM already in token",
   REQUEST_FAILED: "Request failed",
 };
 
