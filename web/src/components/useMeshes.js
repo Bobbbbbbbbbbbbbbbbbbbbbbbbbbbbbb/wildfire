@@ -1,37 +1,35 @@
 import { useEffect, useState } from "react";
+import { startPolling } from "../lib/poll";
 
 const POLL_MS = 5000;
 
 /**
- * Polls GET /meshes: each location's (postcode's) gateway, sensors and classification.
- * Stops while the dashboard is paused.
+ * Polls GET /meshes: each location's (postcode's) gateway, sensors and classification, one
+ * request at a time, like the other polls. Stops while the dashboard is paused. When the
+ * backend stops answering, the last answer stays and `error` is set.
  */
-export default function useMeshes(paused) {
+export default function useMeshes(paused, clock) {
   const [data, setData] = useState({ meshes: [], widerOutage: false, meshesDown: [] });
   const [error, setError] = useState(false);
 
   useEffect(() => {
     if (paused) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/meshes")
-        .then((r) => {
+    return startPolling(
+      async (signal) => {
+        const sent = Date.now();
+        try {
+          const r = await fetch("/api/meshes", { signal, cache: "no-store" });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((d) => {
-          if (!alive) return;
-          setData(d);
+          clock?.observe(r.headers.get("Date"), sent, Date.now());
+          setData(await r.json());
           setError(false);
-        })
-        .catch(() => alive && setError(true));
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [paused]);
+        } catch {
+          if (!signal.aborted) setError(true);
+        }
+      },
+      { minMs: POLL_MS },
+    );
+  }, [paused, clock]);
 
   return { ...data, error };
 }

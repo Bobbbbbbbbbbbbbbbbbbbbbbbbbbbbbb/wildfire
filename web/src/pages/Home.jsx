@@ -350,7 +350,7 @@ export default function Home() {
   const [picked, setPicked] = useState(null);
   const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-  const { meshes, widerOutage, meshesDown } = useMeshes(paused);
+  const { meshes, widerOutage, meshesDown } = useMeshes(paused, clock);
 
   const { registry } = useMemo(() => meshFrom(locations), [locations]);
   const { accepted: readings, unregistered } = useMemo(
