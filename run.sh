@@ -11,7 +11,8 @@ kubectl create configmap topology --from-file=topology.json --dry-run=client -o 
 
 kubectl apply -f wildfire.yaml
 
-kubectl rollout restart deploy statefulset/device
+kubectl rollout restart deploy
+kubectl rollout restart statefulset/device
 kubectl rollout status deploy
 kubectl rollout status statefulset/device
 

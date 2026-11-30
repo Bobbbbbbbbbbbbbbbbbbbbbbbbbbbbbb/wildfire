@@ -3,7 +3,7 @@
   "meshes": {
     "3658": {
       "name": "NW cluster",
-      "suburb": "Strath Creek",
+      "suburb": "Broadford",
       "state": "VIC",
       "postcode": "3658",
       "gateway": { "id": "gateway-0", "latitude": -37.4030, "longitude": 145.1040 },
@@ -53,11 +53,11 @@
         { "id": "device-8", "latitude": -37.358, "longitude": 145.032 }
       ]
     },
-    "3756": {
+    "3011": {
       "name": "Demo · cellular outage",
-      "suburb": "Wallan",
+      "suburb": "Footscray",
       "state": "VIC",
-      "postcode": "3756",
+      "postcode": "3011",
       "gateway": {
         "id": "gateway-4",
         "latitude": -37.41,
@@ -67,14 +67,14 @@
         "msisdn": "61412345681"
       },
       "sensors": [
-        { "id": "device-9", "latitude": -37.407999999999994, "longitude": 144.99200000000002 }
+        { "id": "device-9", "latitude": -37.8000, "longitude": 144.9000 }
       ]
     },
-    "3764": {
-      "name": "Demo · power failure",
-      "suburb": "Kilmore",
-      "state": "VIC",
-      "postcode": "3764",
+    "5082": {
+      "name": "Demo · cellular outage 2",
+      "suburb": "Prospect",
+      "state": "SA",
+      "postcode": "5082",
       "gateway": {
         "id": "gateway-5",
         "latitude": -37.3,
@@ -84,7 +84,7 @@
         "msisdn": "61412345682"
       },
       "sensors": [
-        { "id": "device-10", "latitude": -37.297999999999995, "longitude": 144.952 }
+        { "id": "device-10", "latitude": -34.882411, "longitude": 138.593300 }
       ]
     },
     "3750": {
