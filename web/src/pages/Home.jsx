@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
 import useMeshes from "../components/useMeshes";
@@ -266,6 +265,7 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
         <h2 id="devices-title">Devices</h2>
         <span className="panel-meta num">{live.length} reporting</span>
       </header>
+      <div className="devices-scroll">
       <table className="table">
         <thead>
           <tr>
@@ -303,6 +303,7 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
           )}
         </tbody>
       </table>
+      </div>
       {silent.length > 0 && (
         <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
           {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
@@ -502,7 +503,6 @@ export default function Home() {
             </section>
 
             <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={pick} meshStale={paused || meshError} />
-            <HeartbeatLog readings={readings} />
           </div>
         )}
     </main>

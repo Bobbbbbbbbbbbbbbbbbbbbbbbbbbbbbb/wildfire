@@ -1,17 +1,14 @@
 import { Link, NavLink } from "react-router-dom";
 
 function Mark() {
-  // A flame drawn as one stroke: the product's mark.
+  // A small mesh drawn in one stroke: three nodes linked through a hub. The product's mark.
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M12 2.5c.6 3.2 4.8 5.6 4.8 10.4A4.8 4.8 0 0 1 12 17.7a4.8 4.8 0 0 1-4.8-4.8c0-2 1-3.4 2.1-4.6.2 1.7.9 2.8 2 3.3-.5-3.5.1-6.4.7-9.1Z"
-        fill="none"
-        stroke="var(--data)"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <path d="M8 21.5h8" stroke="var(--data)" strokeWidth="1.6" strokeLinecap="round" />
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="var(--data)" strokeWidth="1.6">
+      <path d="M12 12 5.5 6.5M12 12l6.5-5.5M12 12v7" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="2.4" />
+      <circle cx="5.5" cy="6.5" r="1.8" />
+      <circle cx="18.5" cy="6.5" r="1.8" />
+      <circle cx="12" cy="19.5" r="1.8" />
     </svg>
   );
 }
@@ -19,7 +16,7 @@ function Mark() {
 export default function Rail() {
   return (
     <nav className="rail" aria-label="Main">
-      <Link className="rail-mark" to="/" aria-label="Wildfire IoT home" title="Wildfire IoT">
+      <Link className="rail-mark" to="/" aria-label="ApiNet home" title="ApiNet">
         <Mark />
       </Link>
       {/* NavLink sets aria-current="page" (and an "active" class) automatically. */}
