@@ -22,6 +22,8 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 
 # 3. Run run script
 ./run.sh
+
+# 4. Open dashboard at https://localhost:8000
 ```
 
 Run script assumes minikube is used. It builds the images, deploys everything to the cluster and forwards the dashboard to `localhost:8000`.
