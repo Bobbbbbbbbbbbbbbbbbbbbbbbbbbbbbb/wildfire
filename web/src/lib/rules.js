@@ -11,9 +11,15 @@ export const DEFAULT_RULES = {
   stuckReadings: 24,
   spikeJump: 20,
   duplicateGap: 1,
+  hotspotRadiusKm: 10,
+  hotspotMaxAgeH: 24,
+  incidentRadiusKm: 20,
+  spreadWindowMin: 60,
+  escalateOnDangerDays: true,
+  district: "Central",
 };
 
-/** The form on the Alerts tab, in order. */
+/** The form on the Alerts tab, in order. Numbers only; booleans and the district are separate. */
 export const RULE_FIELDS = [
   { group: "Air quality", key: "riseRate", label: "Rapid rise", unit: "IAQ per minute", min: 1, max: 500, step: 1, help: "An early warning: the sensor's own fire alert waits for several readings well above its clean air." },
   { group: "Air quality", key: "riseSustain", label: "Rise sustained for", unit: "readings", min: 1, max: 60, step: 1 },
@@ -22,6 +28,22 @@ export const RULE_FIELDS = [
   { group: "Data quality", key: "stuckReadings", label: "Stuck after", unit: "identical readings", min: 3, max: 1000, step: 1 },
   { group: "Data quality", key: "spikeJump", label: "Spike size", unit: "IAQ", min: 1, max: 500, step: 1 },
   { group: "Data quality", key: "duplicateGap", label: "Duplicate if closer than", unit: "s", min: 0.1, max: 5, step: 0.1 },
+  { group: "Outside data", key: "hotspotRadiusKm", label: "Hotspots within", unit: "km", min: 1, max: 200, step: 1 },
+  { group: "Outside data", key: "hotspotMaxAgeH", label: "Hotspots newer than", unit: "h", min: 1, max: 72, step: 1 },
+  { group: "Outside data", key: "incidentRadiusKm", label: "Incidents within", unit: "km", min: 1, max: 200, step: 1 },
+  { group: "Spread", key: "spreadWindowMin", label: "Spread estimate looks back", unit: "min", min: 10, max: 720, step: 5 },
+];
+
+export const DISTRICTS = [
+  "Central",
+  "North Central",
+  "North East",
+  "Northern Country",
+  "East Gippsland",
+  "West and South Gippsland",
+  "South West",
+  "Wimmera",
+  "Mallee",
 ];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -33,5 +55,7 @@ export function sanitizeRules(input) {
     const v = Number(input?.[f.key]);
     if (Number.isFinite(v)) out[f.key] = clamp(v, f.min, f.max);
   }
+  if (typeof input?.escalateOnDangerDays === "boolean") out.escalateOnDangerDays = input.escalateOnDangerDays;
+  if (DISTRICTS.includes(input?.district)) out.district = input.district;
   return out;
 }

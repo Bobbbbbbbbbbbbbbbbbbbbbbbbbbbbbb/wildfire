@@ -1,11 +1,11 @@
-// Alerts derived from the heartbeat history and the mesh: its layout and the backend's view of it.
+// Alerts derived from the heartbeat history, the mesh layout and outside feeds.
 //
 // Everything here is a pure function of its inputs: the same history always yields the
 // same alerts with the same ids, so who acknowledged or resolved an alert (stored against
 // its id) survives the recomputation that happens on every poll.
 
-import { distanceM, fmtMetres } from "./geo.js";
-import { fmtAge, fmtTime, readingAt } from "./telemetry.js";
+import { bearingDeg, centroid, compass, distanceM, distanceToGeometry, fmtMetres, projector } from "./geo.js";
+import { fmtAge, fmtClock, fmtTime, readingAt } from "./telemetry.js";
 
 export const SEVERITIES = ["critical", "warning", "info"];
 export const severityRank = (s) => SEVERITIES.indexOf(s);
@@ -14,6 +14,9 @@ const GROUP_WINDOW_S = 30; // devices going quiet this close to a feed outage be
 const CLUSTER_WINDOW_S = 900; // sensors failing in the 15 min before their cluster went dark belong to it (a front takes minutes to cross one)
 const CORROBORATE_WINDOW_S = 300; // a neighbour counts if it was hot within 5 min of this alert
 const FIRE_DAMAGE_AFTER_S = 60; // quiet this long (from the last reading) before silence counts as possible fire damage
+const HOTSPOT_CORROBORATE_M = 3000;
+const HOTSPOT_CORROBORATE_AGE_S = 6 * 3600;
+const PROJECTION_HORIZON_S = 6 * 3600;
 const UNREGISTERED_QUIET_S = 120; // an unknown publisher counts as gone after two quiet minutes, whatever its interval
 
 // ---------- Episodes in one device's readings (rows sorted by time) ----------
@@ -164,6 +167,75 @@ export function intersectIntervals(a, b) {
   return out;
 }
 
+// ---------- Fire spread ----------
+
+/**
+ * Fits arrival time as a plane over position, t = a·x + b·y + c, to the moments sensors
+ * first raised a fire alert. The gradient (a, b) points the way the fire is moving and
+ * its length is 1 / speed. Needs 3+ sensors not in a line, a good fit (R²) and a speed a
+ * landscape fire can actually have; otherwise says why there's no estimate.
+ */
+export function estimateSpread(arrivals, { minSensors = 3, minR2 = 0.7, minSpeed = 0.02, maxSpeed = 15 } = {}) {
+  const n = arrivals.length;
+  if (n < minSensors) return { ok: false, n, reason: `${n} of ${minSensors} sensors needed have raised a fire alert` };
+  const origin = centroid(arrivals.map((a) => a.position));
+  const { toXY, toLatLon } = projector(origin);
+  const pts = arrivals.map((a) => {
+    const [x, y] = toXY(a.position);
+    return { x, y, t: a.t };
+  });
+  const mx = pts.reduce((s, p) => s + p.x, 0) / n;
+  const my = pts.reduce((s, p) => s + p.y, 0) / n;
+  const mt = pts.reduce((s, p) => s + p.t, 0) / n;
+  let sxx = 0, syy = 0, sxy = 0, sxt = 0, syt = 0, stt = 0; // prettier-ignore
+  for (const p of pts) {
+    const [dx, dy, dt] = [p.x - mx, p.y - my, p.t - mt];
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+    sxt += dx * dt;
+    syt += dy * dt;
+    stt += dt * dt;
+  }
+  // The spread of positions along its two principal axes. A mesh strung out along a valley
+  // is fine; one with no width across (all in a line) can't tell which side the fire came from.
+  const half = (sxx + syy) / 2;
+  const root = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+  const [major, minor] = [half + root, half - root];
+  if (minor <= 0.002 * major || Math.sqrt(minor / n) < 30) {
+    return { ok: false, n, reason: "the sensors that alerted lie too close to a line" };
+  }
+  const det = sxx * syy - sxy * sxy;
+  if (stt <= 0) return { ok: false, n, reason: "every sensor alerted at the same moment" };
+  const a = (sxt * syy - syt * sxy) / det;
+  const b = (syt * sxx - sxt * sxy) / det;
+  let ssRes = 0;
+  for (const p of pts) ssRes += (p.t - mt - a * (p.x - mx) - b * (p.y - my)) ** 2;
+  const r2 = 1 - ssRes / stt;
+  const speed = 1 / Math.hypot(a, b);
+  if (r2 < minR2) return { ok: false, n, r2, reason: "crossing times don't line up with a moving front" };
+  if (!(speed >= minSpeed && speed <= maxSpeed)) return { ok: false, n, r2, reason: "the implied speed isn't plausible for a fire" };
+  const bearing = ((Math.atan2(a, b) * 180) / Math.PI + 360) % 360;
+  return {
+    ok: true,
+    n,
+    r2,
+    speed,
+    kmh: speed * 3.6,
+    bearing,
+    compass: compass(bearing),
+    origin: toLatLon([mx, my]),
+    first: Math.min(...arrivals.map((x) => x.t)),
+    last: Math.max(...arrivals.map((x) => x.t)),
+    devices: arrivals.map((x) => x.device),
+    /** Projected arrival time (s) at a position, on the fitted plane. */
+    predict: (position) => {
+      const [x, y] = toXY(position);
+      return mt + a * (x - mx) + b * (y - my);
+    },
+  };
+}
+
 // ---------- All alerts ----------
 
 const make = (fields) => ({
@@ -178,6 +250,12 @@ const make = (fields) => ({
   id: `${fields.idKind ?? fields.kind}:${fields.subject}:${Math.round(fields.start)}`,
 });
 
+function dangerText(d) {
+  if (d.catastrophic) return `Catastrophic fire danger in ${d.district} today`;
+  if (d.extreme) return `${d.rating.toLowerCase().replace(/^./, (c) => c.toUpperCase())} fire danger in ${d.district} today`;
+  return `Total fire ban in ${d.district} today`;
+}
+
 const listNames = (ids) => (ids.length <= 1 ? ids.join("") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`);
 
 /** Sentence case, except for lines that start with a device or gateway name. */
@@ -189,9 +267,9 @@ const capitalise = (s) => (/^[a-z]+-\d/.test(s) ? s : s.charAt(0).toUpperCase() 
  *  gateways     gateway entries from /locations (sensors, position, site, status)
  *  sensors      sensor entries from /locations (position, gateway, site)
  *  unregistered devices publishing that the registry doesn't know
- *  meshes       GET /meshes: each mesh's classification and its gateway's state
- * Returns { alerts, all }: top-level alerts (folded children inside their parent) and a
- * flat list for lookups.
+ *  hotspots     parseHotspots(...); incidents: parseVicEmergency(...).items; danger: dangerFor(...)
+ * Returns { alerts, spread, all }: top-level alerts (folded children inside their parent),
+ * the fire spread estimate for the map, and a flat list for lookups.
  */
 export function computeAlerts({
   devices,
@@ -201,6 +279,9 @@ export function computeAlerts({
   now,
   rules,
   silentAfter = 15,
+  hotspots = [],
+  incidents = [],
+  danger = null,
   meshes = [],
   widerOutage = false,
 }) {
@@ -209,6 +290,7 @@ export function computeAlerts({
   for (const s of sensors) if (s.position) position.set(s.device, s.position);
   const gatewayOf = new Map();
   for (const g of gateways) for (const id of g.sensors ?? []) gatewayOf.set(id, g);
+  const escalate = rules.escalateOnDangerDays && danger?.escalate;
 
   // Neighbours within the radius, nearest first.
   const neighbours = new Map();
@@ -242,13 +324,30 @@ export function computeAlerts({
     }
     return out;
   };
+  const spotsNear = (p, from) =>
+    p
+      ? hotspots
+          .filter((h) => h.time >= from && distanceM(p, h.position) <= HOTSPOT_CORROBORATE_M)
+          .map((h) => ({ ...h, distance: distanceM(p, h.position), bearing: bearingDeg(p, h.position) }))
+      : [];
+  const spotText = (h) =>
+    `Satellite hotspot ${fmtMetres(h.distance)} ${compass(h.bearing)}, ${fmtClock(h.time)} (${[h.satellite, h.sensor].filter(Boolean).join(" ")})`;
+
   function scoreAlert(d, ep, kind) {
     const p = position.get(d.id) ?? null;
     const hot = hotNear(d.id, ep.start - CORROBORATE_WINDOW_S, ep.end ?? now);
-    const corroborated = 1 + hot.length >= rules.corroborateMin;
-    const severity = corroborated ? "critical" : "warning";
-    const evidence = hot.map((h) => `${h.id} ${h.why}, ${fmtMetres(h.distance)} away`);
+    const spots = spotsNear(p, ep.start - HOTSPOT_CORROBORATE_AGE_S);
+    const corroborated = 1 + hot.length >= rules.corroborateMin || spots.length > 0;
+    let severity = corroborated ? "critical" : "warning";
+    const evidence = [
+      ...hot.map((h) => `${h.id} ${h.why}, ${fmtMetres(h.distance)} away`),
+      ...spots.slice(0, 2).map(spotText),
+    ];
     if (!corroborated) evidence.push(`No neighbour within ${fmtMetres(rules.neighbourRadius)} agrees yet`);
+    if (severity === "warning" && escalate) {
+      severity = "critical";
+      evidence.push(`Raised a level: ${dangerText(danger)}`);
+    }
     const tail = ep.end
       ? kind === "fire-alert"
         ? `; cleared at ${fmtTime(ep.end)}`
@@ -583,9 +682,157 @@ export function computeAlerts({
     );
   }
 
+  // Outside data, measured against each cluster: a gateway and its sensors.
+  const clusters = gateways
+    .filter((g) => g.position)
+    .map((g) => ({
+      gateway: g.device,
+      site: g.site ?? g.device,
+      points: [g.position, ...(g.sensors ?? []).map((id) => position.get(id)).filter(Boolean)],
+      position: g.position,
+    }));
+  const meshPoints = clusters.flatMap((c) => c.points);
+  const nearestCluster = (p) => {
+    let best = null;
+    for (const c of clusters) {
+      for (const q of c.points) {
+        const d = distanceM(q, p);
+        if (!best || d < best.distance) best = { cluster: c, distance: d };
+      }
+    }
+    return best;
+  };
+
+  // Each recent hotspot counts once, against the cluster it's closest to.
+  const recent = hotspots
+    .filter((h) => h.time >= now - rules.hotspotMaxAgeH * 3600)
+    .map((h) => ({ ...h, nearest: nearestCluster(h.position) }))
+    .filter((h) => h.nearest && h.nearest.distance <= rules.hotspotRadiusKm * 1000);
+  for (const c of clusters) {
+    const near = recent
+      .filter((h) => h.nearest.cluster === c)
+      .map((h) => ({ ...h, distance: h.nearest.distance }))
+      .sort((a, b) => a.distance - b.distance);
+    if (!near.length) continue;
+    const first = near.reduce((m, h) => (h.time < m.time ? h : m), near[0]);
+    const closest = near[0];
+    alerts.push(
+      make({
+        kind: "hotspot",
+        severity: "warning",
+        subject: c.gateway,
+        subjectKind: "external",
+        title: `Satellite hotspot${near.length === 1 ? "" : "s"} near ${c.site}`,
+        detail: `${near.length} detection${near.length === 1 ? "" : "s"} within ${rules.hotspotRadiusKm} km; nearest ${fmtMetres(closest.distance)} ${compass(
+          bearingDeg(c.position, closest.position)
+        )} of ${c.gateway} at ${fmtTime(closest.time)}.`,
+        start: first.time,
+        evidence: near.slice(0, 3).map(
+          (h) =>
+            `${fmtClock(h.time)} · ${fmtMetres(h.distance)} · ${[h.satellite, h.sensor].filter(Boolean).join(" ")}${
+              h.confidence !== null ? ` · ${h.confidence}% confidence` : ""
+            }${h.accuracy ? ` · ${h.accuracy}` : ""}`
+        ),
+        related: [c.gateway],
+        position: closest.position,
+        gateway: c.gateway,
+        hotspots: near.map((h) => h.id),
+      })
+    );
+  }
+
+  if (meshPoints.length) {
+    for (const item of incidents) {
+      // The id comes from the start time, so an item without one would change id every poll.
+      if (!item.fire || item.kind === "burn-area" || (item.created ?? item.updated) === null) continue;
+      const distance = Math.min(...meshPoints.map((p) => distanceToGeometry(p, item.geometry)));
+      if (distance > rules.incidentRadiusKm * 1000) continue;
+      const nearest = nearestCluster(item.anchor);
+      const severity =
+        item.kind === "warning"
+          ? { emergency: "critical", "watch-act": "warning" }[item.level] ?? "info"
+          : item.kind === "incident" && item.landscapeFire
+            ? "warning"
+            : "info";
+      const what =
+        item.kind === "warning"
+          ? `${item.category}${item.subcategory ? `: ${item.subcategory}` : ""}`
+          : item.kind === "planned-burn"
+            ? "Planned burn"
+            : item.subcategory ?? item.category ?? "Fire";
+      alerts.push(
+        make({
+          kind: "incident",
+          severity,
+          subject: item.id,
+          subjectKind: "external",
+          title: `${what} ${distance === 0 ? "over the mesh" : `${fmtMetres(distance)} away`}`,
+          detail: [item.title !== item.category ? item.title : null, item.location, item.status, item.size]
+            .filter(Boolean)
+            .join(" · ") + (nearest ? `. Nearest cluster: ${nearest.cluster.site}.` : "."),
+          start: item.created ?? item.updated,
+          evidence: [item.action ? `Advice: ${item.action}` : null, item.kind === "planned-burn" ? "Expect smoke on nearby sensors" : null].filter(Boolean),
+          position: item.anchor,
+          url: item.url,
+          gateway: nearest?.cluster.gateway ?? null,
+        })
+      );
+    }
+  }
+
+  if (danger && (danger.extreme || danger.ban)) {
+    alerts.push(
+      make({
+        kind: "fire-danger",
+        severity: danger.catastrophic ? "critical" : "warning",
+        subject: danger.district.replace(/\s+/g, "-").toLowerCase(),
+        subjectKind: "external",
+        title: danger.extreme ? dangerText(danger) : `Total fire ban in ${danger.district} today`,
+        detail: `Fire danger rating ${danger.rating ?? "unknown"}${danger.ban ? ", total fire ban in force" : ""}.${
+          rules.escalateOnDangerDays ? " Sensor alerts are raised a level today." : ""
+        }`,
+        start: danger.dayStart ?? Math.floor(now / 86400) * 86400,
+      })
+    );
+  }
+
+  // Fire spread, from the first time each sensor raised a fire alert in the window.
+  const arrivals = [];
+  for (const d of devices) {
+    const p = position.get(d.id);
+    const first = eps.get(d.id).over.find((ep) => ep.start >= now - rules.spreadWindowMin * 60);
+    if (p && first) arrivals.push({ device: d.id, position: p, t: first.start });
+  }
+  const spread = estimateSpread(arrivals);
+  if (spread.ok) {
+    const tripped = new Set(spread.devices);
+    spread.projections = clusters
+      .filter((c) => !gateways.find((g) => g.device === c.gateway)?.sensors?.some((id) => tripped.has(id)))
+      .map((c) => ({ gateway: c.gateway, site: c.site, position: c.position, t: spread.predict(c.position) }))
+      .filter((x) => x.t > now && x.t - now <= PROJECTION_HORIZON_S)
+      .sort((a, b) => a.t - b.t);
+    alerts.push(
+      make({
+        kind: "spread",
+        severity: "warning",
+        subject: "front",
+        subjectKind: "fleet",
+        title: `Fire front moving ${spread.compass} at ${spread.kmh.toFixed(1)} km/h`,
+        detail: `From the fire alerts of ${spread.n} sensors between ${fmtTime(spread.first)} and ${fmtTime(spread.last)} (fit R² ${spread.r2.toFixed(2)}).`,
+        start: spread.first,
+        evidence: [
+          ...spread.projections.map((x) => `Projected to reach ${x.site} around ${fmtClock(x.t)}, in ${fmtAge(x.t - now)}`),
+          "A straight-line projection from trip times: wind and terrain will change it",
+        ],
+        related: spread.devices,
+        position: spread.origin,
+      })
+    );
+  }
+
   const top = alerts.filter((a) => !folded.has(a.id));
   top.sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || b.start - a.start);
-  return { alerts: top, all: alerts };
+  return { alerts: top, all: alerts, spread };
 }
 
 /** Human time since an alert started, or how long it lasted. */
