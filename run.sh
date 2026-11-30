@@ -11,9 +11,14 @@ kubectl create configmap topology --from-file=topology.json --dry-run=client -o 
 
 kubectl apply -f wildfire.yaml
 
-kubectl rollout restart deploy statefulset/device
-kubectl rollout status deploy
-kubectl rollout status statefulset/device
+# Images are rebuilt under the same tag, so restart everything to pick them up. The
+# detectors are a StatefulSet, which "rollout restart deploy" doesn't cover, and kubectl
+# won't take both in one call ("deploy statefulset/device" mixes a type with a name).
+kubectl rollout restart deploy
+kubectl rollout restart statefulset/device
+for workload in $(kubectl get deploy -o name) statefulset/device; do
+  kubectl rollout status "$workload"
+done
 
 kubectl port-forward svc/web 8000:80
 
