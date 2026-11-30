@@ -1,4 +1,6 @@
-# Wildfire Prevention and Detection System Using IoT
+# ApiNet
+
+## Wildfire Prevention and Detection System Using IoT
 
 A wildfire prevention and detection system that involves the use of IoT devices, such as sensors, connected to a local mesh in different areas through LoRa, a low-power, long-range wireless radio link. The meshes are created in locations to be monitored for wildfire prevention, and each mesh has a gateway that communicates with a server, that is connected to all the meshes, through a broker using the MQTT protocol. When the IoT devices experience an outage, it is difficult to tell whether it is caused by the fire or by a network outage, which may cause cases of false positives. The goal of our system is for it to still be able to prevent wildfires regardless of outages, whether that would be caused by planned network outages or by the result of the fire.
 
