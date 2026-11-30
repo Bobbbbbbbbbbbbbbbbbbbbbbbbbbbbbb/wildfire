@@ -774,6 +774,39 @@ h1 {
 .map .leaflet-tooltip.map-label-gw {
   color: var(--muted);
 }
+.map .leaflet-tooltip.map-label-fire {
+  color: var(--pill-negative-ink);
+  border-color: var(--negative);
+}
+.map .leaflet-tooltip.map-label-fire.is-forecast {
+  color: var(--muted);
+  border-color: var(--control);
+}
+
+/* Fire tracking line under the title, and the replay controls. */
+.fire-line {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 14px;
+  max-width: 72ch;
+}
+.fire-line .pill {
+  margin-right: 6px;
+}
+.replay-stamp {
+  color: var(--muted);
+  font-size: 12px;
+}
+.replay-speed {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
 
 .loc-side {
   display: flex;
@@ -841,7 +874,9 @@ h1 {
 }
 .loc-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  /* The name column never shrinks below its gateway id; the status column wraps instead
+     of pushing over it. */
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto);
   gap: 12px;
   width: 100%;
   background: none;
@@ -865,6 +900,7 @@ h1 {
 .loc-id .id {
   align-self: flex-start;
   position: relative;
+  white-space: nowrap;
 }
 .loc-list li.is-selected .loc-id .id::after {
   content: "";

@@ -193,7 +193,7 @@ metadata:
 spec:
   serviceName: device
   podManagementPolicy: Parallel
-  replicas: 12
+  replicas: 17
   selector:
     matchLabels: { app: device }
   template:
@@ -208,10 +208,9 @@ spec:
           volumeMounts:
             - { name: topology, mountPath: /etc/wildfire }
           env:
-            # Test fire: smoke builds up on these sensors this many seconds after they start.
-            # Set SMOKE_DEVICES to "" to turn it off.
-            - { name: SMOKE_DEVICES, value: device-4 }
-            - { name: SMOKE_AT, value: "60" }
+            # Smoke comes from the demo fire replay (start it from the dashboard). To force
+            # smoke on a sensor instead, set SMOKE_DEVICES (e.g. device-4) and SMOKE_AT.
+            - { name: SMOKE_DEVICES, value: "" }
       volumes:
         - name: topology
           configMap: { name: topology }
@@ -395,4 +394,112 @@ metadata:
   name: gateway-6
 spec:
   selector: { app: gateway-6 }
+  ports: [{ port: 9000, protocol: UDP }]
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-7
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-7 }
+  template:
+    metadata:
+      labels: { app: gateway-7 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-7 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-7
+spec:
+  selector: { app: gateway-7 }
+  ports: [{ port: 9000, protocol: UDP }]
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-8
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-8 }
+  template:
+    metadata:
+      labels: { app: gateway-8 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-8 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-8
+spec:
+  selector: { app: gateway-8 }
+  ports: [{ port: 9000, protocol: UDP }]
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-9
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway-9 }
+  template:
+    metadata:
+      labels: { app: gateway-9 }
+    spec:
+      containers:
+        - name: gateway
+          image: wildfire-gateway
+          imagePullPolicy: Never
+          command: ["python", "gateway.py"]
+          ports: [{ containerPort: 9000, protocol: UDP }]
+          volumeMounts:
+            - { name: topology, mountPath: /etc/wildfire }
+          env:
+            - { name: BROKER_HOST, value: mosquitto }
+            - { name: GATEWAY_ID, value: gateway-9 }
+      volumes:
+        - name: topology
+          configMap: { name: topology }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-9
+spec:
+  selector: { app: gateway-9 }
   ports: [{ port: 9000, protocol: UDP }]

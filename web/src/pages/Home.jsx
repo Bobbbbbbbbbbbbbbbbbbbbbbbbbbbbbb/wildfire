@@ -4,6 +4,7 @@ import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
 import useMeshes from "../components/useMeshes";
+import useFire from "../components/useFire";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import {
@@ -101,6 +102,35 @@ function useHeartbeats(paused) {
   }, [paused, attempt]);
 
   return { raw, error, lastGood, now, retry: () => setAttempt((n) => n + 1) };
+}
+
+const fmtEta = (min) => (min >= 90 ? `${Math.round(min / 60)} h` : `${min} min`);
+
+/**
+ * The fire front, worked out from sensor alerts alone (backend/fire.py): direction,
+ * speed, and when it reaches the next locations in its path. Times are real-world
+ * equivalents; the demo replay runs faster.
+ */
+function FireLine({ fire }) {
+  if (!fire || fire.status === "none") return null;
+  const n = fire.alerts.length;
+  if (fire.status !== "tracking") {
+    return (
+      <p className="fire-line">
+        <span className="pill pill-negative">Fire</span>
+        {n} {n === 1 ? "sensor has" : "sensors have"} reported smoke. Direction needs alerts from at least {fire.need}{" "}
+        spread-out sensors.
+      </p>
+    );
+  }
+  const next = fire.ahead.slice(0, 3).map((a) => `${a.suburb} in about ${fmtEta(a.etaRealMinutes)}`);
+  return (
+    <p className="fire-line">
+      <span className="pill pill-negative">Fire</span>
+      Front moving {fire.compass} at about {fire.speedKmh} km/h, from {fire.basedOn} sensor alerts.{" "}
+      {next.length ? `Next: ${next.join(", ")}.` : "No other location is in its path."}
+    </p>
+  );
 }
 
 function Finding({ summary }) {
@@ -224,9 +254,9 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
 
   // One group per mesh, then whatever no mesh claims. With no meshes (backend not
   // answering /meshes) this is a single ungrouped list, as before.
-  const meshOf = new Map(meshes.flatMap((m) => m.sensors.map((s) => [s.id, m.postcode])));
+  const meshOf = new Map(meshes.flatMap((m) => m.sensors.map((s) => [s.id, m.id ?? m.postcode])));
   const groups = [
-    ...meshes.map((m) => ({ mesh: m, devices: summary.devices.filter((d) => meshOf.get(d.id) === m.postcode) })),
+    ...meshes.map((m) => ({ mesh: m, devices: summary.devices.filter((d) => meshOf.get(d.id) === (m.id ?? m.postcode)) })),
     { mesh: null, devices: summary.devices.filter((d) => !meshOf.has(d.id)) },
   ].filter((g) => g.mesh || g.devices.length);
 
@@ -249,7 +279,7 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
           {groups.map((g) => {
             const rows = visible(g.devices);
             return (
-              <Fragment key={g.mesh?.postcode ?? "ungrouped"}>
+              <Fragment key={g.mesh ? (g.mesh.id ?? g.mesh.postcode) : "ungrouped"}>
                 {g.mesh && <MeshHeader mesh={g.mesh} stale={meshStale} />}
                 {rows.map((d) => (
                   <DeviceRow key={d.id} d={d} selectedId={selectedId} onSelect={onSelect} />
@@ -300,18 +330,27 @@ function Skeleton() {
 export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
+  const [sensor, setSensor] = useState(null); // the sensor the chart follows
+  // Picking a sensor moves the chart to it; picking a gateway leaves the chart where it is.
+  const pick = (id) => {
+    setPicked(id);
+    if (!id?.startsWith("gateway-")) setSensor(id);
+  };
   const { raw, error, lastGood, now, retry } = useHeartbeats(paused);
 
   const readings = useMemo(() => parseLogs(raw), [raw]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
-  const selectedId =
-    summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
+  // Start on the worst sensor, then stay on whatever was picked last. (Following the worst
+  // sensor live made the selection jump around during a fire.)
+  if (sensor === null && summary.highest) setSensor(summary.highest.id); // once, during render
+  const selectedId = summary.devices.find((d) => d.id === sensor)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
   const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
   const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused);
+  const { fire, replay, start: startReplay, reset: resetReplay, setSpeed } = useFire(paused);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
@@ -333,6 +372,7 @@ export default function Home() {
                 </>
               )}
             </p>
+            <FireLine fire={fire} />
           </div>
           <div className="title-actions">
             {error ? (
@@ -347,6 +387,33 @@ export default function Home() {
                 {paused ? "Paused" : "Live"}
                 {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
               </span>
+            )}
+            {replay && (
+              <label className="replay-stamp num" title={replay.config.name}>
+                Replay{" "}
+                <select
+                  className="replay-speed"
+                  value={replay.config.timeScale}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                  aria-label="Fire replay speed"
+                >
+                  {replay.speeds.map((s) => (
+                    <option key={s} value={s}>
+                      {s}×
+                    </option>
+                  ))}
+                </select>
+                {replay.running && ` · ${Math.round(replay.realMinutes)} min in`}
+              </label>
+            )}
+            {replay?.running ? (
+              <button type="button" className="button" onClick={resetReplay} title="Stop the fire and clear all data">
+                Reset fire
+              </button>
+            ) : (
+              <button type="button" className="button" onClick={startReplay} title="Clear all data and start the fire, sped up">
+                Start fire replay
+              </button>
             )}
             <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
               {paused ? "Resume" : "Pause"}
@@ -366,9 +433,10 @@ export default function Home() {
               selectedId={selectedId}
               selectedGateway={pickedGateway}
               silentIds={silentIds}
-              onSelect={setPicked}
+              onSelect={pick}
               onCheck={checkLocation}
               checking={checking}
+              fire={fire}
             />
 
             <section className="panel chart-panel" aria-labelledby="chart-title">
@@ -433,7 +501,7 @@ export default function Home() {
               </div>
             </section>
 
-            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
+            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={pick} meshStale={paused || meshError} />
             <HeartbeatLog readings={readings} />
           </div>
         )}

@@ -126,7 +126,8 @@ TRIGGERS = {"polygon": "+61400002001", "circle": None, "unable_to_locate": None,
 # Which saved sandbox scenario each gateway's SIM plays.
 SCENARIOS = {"gateway-0": "polygon", "gateway-1": "circle", "gateway-2": "unable_to_locate",
              "gateway-3": "circle", "gateway-4": "circle",
-             "gateway-5": "circle", "gateway-6": "circle",}
+             "gateway-5": "circle", "gateway-6": "circle", "gateway-7": "circle",
+             "gateway-8": "circle", "gateway-9": "circle",}
 
 
 def _point(lat, lon):
@@ -141,13 +142,13 @@ def _layout():
         gateways[gw["id"]] = {
             "scenario": scenario,
             "phone": TRIGGERS.get(scenario),
-            "site": f"Mt Disappointment · {mesh['name']}",
+            "site": mesh["suburb"],
             "mesh": pc,
             "position": _point(gw["latitude"], gw["longitude"]),
             "sensors": [s["id"] for s in mesh["sensors"]],
         }
         for i, s in enumerate(mesh["sensors"], 1):
-            sensors[s["id"]] = {"gateway": gw["id"], "mesh": pc, "site": f"{mesh['name']} · S{i}"}
+            sensors[s["id"]] = {"gateway": gw["id"], "mesh": pc, "site": f"{mesh['suburb']} · S{i}"}
     return gateways, sensors
 
 
@@ -159,6 +160,13 @@ locations = {}  # device -> latest result, served by GET /locations
 positions = {}  # sensor -> install position, from its heartbeats
 _lock = threading.Lock()
 _gateway_locks = {gateway: threading.Lock() for gateway in GATEWAYS}
+
+
+def reset():
+    """Forget every location result (install positions stay), then locate the gateways again."""
+    with _lock:
+        locations.clear()
+    start()
 
 
 def snapshot():

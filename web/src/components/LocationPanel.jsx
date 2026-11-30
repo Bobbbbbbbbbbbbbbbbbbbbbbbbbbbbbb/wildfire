@@ -1,6 +1,5 @@
 import LocationMap from "./LocationMap";
-import { areaSize } from "../lib/geo";
-import { fmtTime } from "../lib/telemetry";
+import { fmtClock } from "../lib/telemetry";
 import { meshState } from "../lib/mesh";
 
 const ERROR_TEXT = {
@@ -22,10 +21,8 @@ function Detail({ g }) {
   if (g.status === "located") {
     return (
       <>
-        <span className="loc-main">{areaSize(g.area)}</span>
-        <span className="loc-sub num">
-          {g.area.areaType === "CIRCLE" ? "Circle" : "Polygon"} · seen {fmtTime(Date.parse(g.lastLocationTime) / 1000)}
-        </span>
+        <span className="loc-main">Located by network</span>
+        <span className="loc-sub num">seen {fmtClock(Date.parse(g.lastLocationTime) / 1000)}</span>
       </>
     );
   }
@@ -39,13 +36,6 @@ function Detail({ g }) {
       <span className="loc-sub" title={g.error?.code}>
         {g.error?.code?.split(".").pop() ?? "No error code"}
       </span>
-      {g.lastKnownLocation && (
-        <span className="loc-sub num">
-          Last known location · {areaSize(g.lastKnownLocation.area)}
-          {g.lastKnownLocation.lastLocationTime &&
-            ` · seen ${fmtTime(Date.parse(g.lastKnownLocation.lastLocationTime) / 1000)}`}
-        </span>
-      )}
     </>
   );
 }
@@ -67,10 +57,11 @@ export default function LocationPanel({
   onSelect,
   onCheck,
   checking,
+  fire,
 }) {
   const source = locations.find((l) => l.kind === "gateway")?.source;
   const gateways = locations.filter((l) => l.kind === "gateway");
-  const meshAt = new Map(meshes.map((m) => [m.postcode, m]));
+  const meshAt = new Map(meshes.map((m) => [m.id ?? m.postcode, m]));
   const heard = new Set(locations.filter((l) => l.kind === "sensor").map((l) => l.device));
   // A picked gateway wins; otherwise the selected sensor's gateway is highlighted with it.
   const selectedSensor = selectedGateway ? null : selectedId;
@@ -95,6 +86,7 @@ export default function LocationPanel({
           activeGateway={activeGateway}
           silentIds={silentIds}
           onSelect={onSelect}
+          fire={fire}
         />
         <div className="loc-side">
           <ul className="loc-list">
@@ -125,7 +117,7 @@ export default function LocationPanel({
                 </button>
                 <span className="loc-checked">
                   <span className="num">
-                    Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
+                    Checked {fmtClock(g.checkedAt)}, {reasonText(g)}
                   </span>
                   <button
                     type="button"

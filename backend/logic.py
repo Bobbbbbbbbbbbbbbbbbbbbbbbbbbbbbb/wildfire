@@ -4,6 +4,7 @@ import requests
 import paho.mqtt.client as mqtt
 import location
 import connectivity
+import fire
 import topology
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
@@ -32,6 +33,15 @@ logs = []
 outages = {}
 gateways = {}    # gateway: {"status": "online"/"offline"/None, "seen": time, "heard": sensors it listens to}
 mesh_state = {}  # postcode: last classification
+
+
+def reset():
+    """Forget every heartbeat and state (the fire replay's Reset). Telstra outage results stay."""
+    logs.clear()
+    last_seen.clear()
+    missed.clear()
+    gateways.clear()
+    mesh_state.clear()
 
 
 # Periodically check telstra's network availability API to check for any outages
@@ -110,6 +120,7 @@ def on_message(c, u, msg):
     if kind == "hb":
         payload = msg.payload.decode()
         location.set_position(dev, payload)
+        fire.on_heartbeat(dev, payload)
 
         if dev not in last_seen:
             location.locate_async(dev, "first-seen")
@@ -177,7 +188,8 @@ def mesh_snapshot(now=None):
         gw_id = m["gateway"]["id"]
         g = gateways.get(gw_id) or {}
         meshes.append({
-            "postcode": pc,
+            "id": pc,  # topology key; usually the postcode, unique when two meshes share one
+            "postcode": m["postcode"],
             "name": m["name"],
             "suburb": m["suburb"],
             "state": m["state"],

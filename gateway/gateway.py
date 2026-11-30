@@ -16,6 +16,7 @@ import json, os, signal, socket, sys, threading, time
 import paho.mqtt.client as mqtt
 from urllib.request import Request, urlopen
 from urllib.error import URLError
+from urllib.parse import urlencode
 
 HOST = os.environ.get("BROKER_HOST", "localhost")
 GATEWAY_ID = os.environ["GATEWAY_ID"]
@@ -51,7 +52,10 @@ def publish(topic, payload, **kwargs):
             c.publish(topic, payload, **kwargs)
 
 
-def run_demo():
+demo_round = 0  # bumped when the dashboard resets everything, so the fault replays
+
+
+def run_demo(round_=0):
     scenario = mesh["gateway"].get("demoScenario")
     if not scenario:
         return
@@ -59,6 +63,8 @@ def run_demo():
     while not c.is_connected() or not online:
         time.sleep(1)
     time.sleep(float(mesh["gateway"].get("demoAfterSeconds", 90)))
+    if round_ != demo_round:
+        return  # reset while waiting: a newer round has its own timer
     # Send the independent network-simulator input before cutting telemetry.
     # Retry if the backend is still starting; never infer this input from MQTT.
     body = json.dumps({"gateway": GATEWAY_ID, "scenario": scenario}).encode()
@@ -82,6 +88,68 @@ def run_demo():
         c.publish(f"gateways/{GATEWAY_ID}/status", "offline", qos=1, retain=True)
     print("DEMO fault active:", GATEWAY_ID, scenario, flush=True)
 
+
+
+def set_network(scenario):
+    """Tell the network simulator (backend /connectivity/simulation) what happened to
+    this gateway's cellular link. Returns False if the simulator is disabled."""
+    body = json.dumps({"gateway": GATEWAY_ID, "scenario": scenario}).encode()
+    url = os.environ.get("DEMO_CONTROL_URL", "http://backend:8080/connectivity/simulation")
+    while True:
+        try:
+            req = Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            with urlopen(req, timeout=5) as response:
+                if response.status == 202:
+                    return True
+        except (URLError, TimeoutError) as exc:
+            if getattr(exc, "code", None) == 403:
+                return False
+            print("network simulator not ready:", exc, flush=True)
+        time.sleep(2)
+
+
+def fire_watch():
+    """The demo fire (backend/fire_sim.py): if it reaches this gateway, the gateway loses
+    power, like the 'power_failure' demo fault. It comes back if the replay is reset."""
+    url = os.environ.get("WORLD_URL", "http://backend:8080/simulation/fire/at")
+    gw = mesh["gateway"]
+    query = urlencode({"lat": gw["latitude"], "lon": gw["longitude"]})
+    global demo_round
+    burnt = False
+    generation = None
+    while True:
+        time.sleep(EVERY)
+        try:
+            with urlopen(f"{url}?{query}", timeout=2) as res:
+                here = json.load(res)
+        except Exception:
+            continue
+        now_burnt = bool(here.get("gatewayBurnt"))
+        if generation is not None and here.get("generation") != generation:
+            # The dashboard reset everything: come back up as if freshly started.
+            failed.clear()
+            burnt = False
+            with lock:
+                online.clear()
+                last_heard.clear()
+            publish(f"gateways/{GATEWAY_ID}/status", "online", qos=1, retain=True)
+            demo_round += 1
+            threading.Thread(target=run_demo, args=(demo_round,), daemon=True).start()
+            print("RESET:", GATEWAY_ID, "back up", flush=True)
+        generation = here.get("generation")
+        if now_burnt and not burnt and not failed.is_set():
+            set_network("power_failure")
+            with publish_lock:
+                failed.set()
+                c.publish(f"gateways/{GATEWAY_ID}/status", "offline", qos=1, retain=True)
+            burnt = True
+            print("FIRE destroyed", GATEWAY_ID, flush=True)
+        elif burnt and not now_burnt:
+            set_network("connected")
+            failed.clear()
+            publish(f"gateways/{GATEWAY_ID}/status", "online", qos=1, retain=True)
+            burnt = False
+            print("FIRE replay reset:", GATEWAY_ID, "back up", flush=True)
 
 
 def watchdog():
@@ -118,6 +186,7 @@ c.loop_start()
 threading.Thread(target=watchdog, daemon=True).start()
 threading.Thread(target=beat, daemon=True).start()
 threading.Thread(target=run_demo, daemon=True).start()
+threading.Thread(target=fire_watch, daemon=True).start()
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(("0.0.0.0", PORT))

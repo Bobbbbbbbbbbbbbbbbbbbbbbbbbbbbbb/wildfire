@@ -9,7 +9,8 @@ import os
 PATH = os.environ.get("TOPOLOGY_FILE", "/etc/wildfire/topology.json")
 
 with open(PATH) as f:
-    MESHES = json.load(f)["meshes"]  # postcode -> mesh
+    CONFIG = json.load(f)
+MESHES = CONFIG["meshes"]  # postcode -> mesh
 
 GATEWAY_MESH = {m["gateway"]["id"]: pc for pc, m in MESHES.items()}
 SENSOR_MESH = {s["id"]: pc for pc, m in MESHES.items() for s in m["sensors"]}

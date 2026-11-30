@@ -2,9 +2,12 @@ from flask import Flask, jsonify
 import logic
 import location
 import connectivity
+import fire
+import fire_sim
 
 app = Flask(__name__)
 app.register_blueprint(connectivity.bp)
+app.register_blueprint(fire_sim.bp)
 
 
 @app.route("/logs", methods=["GET"])
@@ -14,6 +17,12 @@ def get_logs():
 @app.route("/meshes", methods=["GET"])
 def get_meshes():
     return jsonify(logic.mesh_snapshot())
+
+@app.route("/fire", methods=["GET"])
+def get_fire():
+    """The fire front tracked from sensor alerts: direction, speed, what it reaches next."""
+    return jsonify(fire.estimate())
+
 
 @app.route("/outages", methods=["GET"])
 def get_outages():

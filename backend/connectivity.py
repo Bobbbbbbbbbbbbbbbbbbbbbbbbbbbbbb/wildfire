@@ -24,6 +24,9 @@ MOCK_NUMBERS = {
     'gateway-4': '61412345681',
     'gateway-5': '61412345682',
     'gateway-6': '61412345683',
+    'gateway-7': '61412345684',
+    'gateway-8': '61412345685',
+    'gateway-9': '61412345686',
 }
 # Illustrative network observations
 MOCK_SCENARIOS = {
@@ -54,6 +57,14 @@ subscriptions = {}
 latest = {}
 startup_status = {'state': 'not_started'}
 _started = False
+
+
+def reset():
+    """Forget simulated faults and received events; the SIM subscriptions stay."""
+    with lock:
+        cellular.clear()
+        latest.clear()
+        events.clear()
 
 
 def error(code, issue, field='body', action='Check the request and try again.'):

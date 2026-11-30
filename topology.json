@@ -3,14 +3,30 @@
   "meshes": {
     "3658": {
       "name": "NW cluster",
-      "suburb": "Broadford",
+      "suburb": "Strath Creek",
       "state": "VIC",
       "postcode": "3658",
-      "gateway": { "id": "gateway-0", "latitude": -37.4030, "longitude": 145.1040 },
+      "gateway": {
+        "id": "gateway-0",
+        "latitude": -37.403,
+        "longitude": 145.104
+      },
       "sensors": [
-        { "id": "device-0", "latitude": -37.401383, "longitude": 145.102756 },
-        { "id": "device-1", "latitude": -37.404347, "longitude": 145.102078 },
-        { "id": "device-2", "latitude": -37.403359, "longitude": 145.106375 }
+        {
+          "id": "device-0",
+          "latitude": -37.401383,
+          "longitude": 145.102756
+        },
+        {
+          "id": "device-1",
+          "latitude": -37.404347,
+          "longitude": 145.102078
+        },
+        {
+          "id": "device-2",
+          "latitude": -37.403359,
+          "longitude": 145.106375
+        }
       ]
     },
     "3757": {
@@ -18,11 +34,56 @@
       "suburb": "Humevale",
       "state": "VIC",
       "postcode": "3757",
-      "gateway": { "id": "gateway-1", "latitude": -37.4220, "longitude": 145.1300 },
+      "gateway": {
+        "id": "gateway-1",
+        "latitude": -37.428,
+        "longitude": 145.118
+      },
       "sensors": [
-        { "id": "device-3", "latitude": -37.420473, "longitude": 145.131583 },
-        { "id": "device-4", "latitude": -37.423617, "longitude": 145.131018 },
-        { "id": "device-5", "latitude": -37.421820, "longitude": 145.127399 }
+        {
+          "id": "device-3",
+          "latitude": -37.426473,
+          "longitude": 145.119583
+        },
+        {
+          "id": "device-4",
+          "latitude": -37.429617,
+          "longitude": 145.119018
+        },
+        {
+          "id": "device-5",
+          "latitude": -37.42782,
+          "longitude": 145.115399
+        }
+      ]
+    },
+    "3757-kinglake-west": {
+      "name": "NE cluster",
+      "suburb": "Kinglake West",
+      "state": "VIC",
+      "postcode": "3757",
+      "gateway": {
+        "id": "gateway-9",
+        "latitude": -37.414,
+        "longitude": 145.142,
+        "msisdn": "61412345686"
+      },
+      "sensors": [
+        {
+          "id": "device-14",
+          "latitude": -37.4124,
+          "longitude": 145.1436
+        },
+        {
+          "id": "device-15",
+          "latitude": -37.4156,
+          "longitude": 145.143
+        },
+        {
+          "id": "device-16",
+          "latitude": -37.4137,
+          "longitude": 145.1393
+        }
       ]
     },
     "3763": {
@@ -30,10 +91,22 @@
       "suburb": "Kinglake",
       "state": "VIC",
       "postcode": "3763",
-      "gateway": { "id": "gateway-2", "latitude": -37.4410, "longitude": 145.1560 },
+      "gateway": {
+        "id": "gateway-2",
+        "latitude": -37.441,
+        "longitude": 145.156
+      },
       "sensors": [
-        { "id": "device-6", "latitude": -37.439563, "longitude": 145.157470 },
-        { "id": "device-7", "latitude": -37.442527, "longitude": 145.154982 }
+        {
+          "id": "device-6",
+          "latitude": -37.439563,
+          "longitude": 145.15747
+        },
+        {
+          "id": "device-7",
+          "latitude": -37.442527,
+          "longitude": 145.154982
+        }
       ]
     },
     "3758": {
@@ -50,14 +123,18 @@
         "msisdn": "61412345680"
       },
       "sensors": [
-        { "id": "device-8", "latitude": -37.358, "longitude": 145.032 }
+        {
+          "id": "device-8",
+          "latitude": -37.358,
+          "longitude": 145.032
+        }
       ]
     },
-    "3011": {
+    "3756": {
       "name": "Demo · cellular outage",
-      "suburb": "Footscray",
+      "suburb": "Wallan",
       "state": "VIC",
-      "postcode": "3011",
+      "postcode": "3756",
       "gateway": {
         "id": "gateway-4",
         "latitude": -37.41,
@@ -67,14 +144,18 @@
         "msisdn": "61412345681"
       },
       "sensors": [
-        { "id": "device-9", "latitude": -37.8000, "longitude": 144.9000 }
+        {
+          "id": "device-9",
+          "latitude": -37.408,
+          "longitude": 144.992
+        }
       ]
     },
-    "5082": {
-      "name": "Demo · cellular outage 2",
-      "suburb": "Prospect",
-      "state": "SA",
-      "postcode": "5082",
+    "3764": {
+      "name": "Demo · power failure",
+      "suburb": "Kilmore",
+      "state": "VIC",
+      "postcode": "3764",
       "gateway": {
         "id": "gateway-5",
         "latitude": -37.3,
@@ -84,7 +165,11 @@
         "msisdn": "61412345682"
       },
       "sensors": [
-        { "id": "device-10", "latitude": -34.882411, "longitude": 138.593300 }
+        {
+          "id": "device-10",
+          "latitude": -37.298,
+          "longitude": 144.952
+        }
       ]
     },
     "3750": {
@@ -93,23 +178,79 @@
       "state": "VIC",
       "postcode": "3750",
       "gateway": {
-          "id": "gateway-6",
-          "latitude": -37.600,
-          "longitude": 145.100,
-          "msisdn": "61412345683"
+        "id": "gateway-6",
+        "latitude": -37.6,
+        "longitude": 145.1,
+        "msisdn": "61412345683"
       },
       "sensors": [
-          {
-              "id": "device-11",
-              "latitude": -37.598,
-              "longitude": 145.102,
-              "demoIntermittent": {
-                  "afterSeconds": 90,
-                  "offlineSeconds": 45,
-                  "onlineSeconds": 45
-              }
+        {
+          "id": "device-11",
+          "latitude": -37.598,
+          "longitude": 145.102,
+          "demoIntermittent": {
+            "afterSeconds": 90,
+            "offlineSeconds": 45,
+            "onlineSeconds": 45
           }
+        }
       ]
-    }    
+    },
+    "3011": {
+      "name": "Outage zone · Footscray",
+      "suburb": "Footscray",
+      "state": "VIC",
+      "postcode": "3011",
+      "gateway": {
+        "id": "gateway-7",
+        "latitude": -37.7985,
+        "longitude": 144.898,
+        "demoScenario": "cellular_outage",
+        "demoAfterSeconds": 90,
+        "msisdn": "61412345684"
+      },
+      "sensors": [
+        {
+          "id": "device-12",
+          "latitude": -37.8,
+          "longitude": 144.9
+        }
+      ]
+    },
+    "5082": {
+      "name": "Outage zone · Prospect",
+      "suburb": "Prospect",
+      "state": "SA",
+      "postcode": "5082",
+      "gateway": {
+        "id": "gateway-8",
+        "latitude": -34.883,
+        "longitude": 138.594,
+        "demoScenario": "power_failure",
+        "demoAfterSeconds": 90,
+        "msisdn": "61412345685"
+      },
+      "sensors": [
+        {
+          "id": "device-13",
+          "latitude": -34.882411,
+          "longitude": 138.5933
+        }
+      ]
+    }
+  },
+  "fireReplay": {
+    "_comment": "Demo fire, started from the dashboard: it starts at gateway-0 and grows as a wind-driven ellipse while the wind shifts from SSE towards ESE (based on the Kilmore East fire, 7 Feb 2009). Only the simulated world (backend/fire_sim.py) reads this; fire tracking works from sensor alerts alone.",
+    "name": "Mt Disappointment fire (Black Saturday replay)",
+    "ignitionGateway": "gateway-0",
+    "headingDeg": 150,
+    "headingDriftDegPerHour": -40,
+    "speedKmh": 7,
+    "eccentricity": 0.6,
+    "maxRealHours": 2,
+    "timeScale": 30,
+    "smokeRampSeconds": 20,
+    "sensorBurnoutSeconds": 75,
+    "gatewayBurnoutSeconds": 90
   }
 }

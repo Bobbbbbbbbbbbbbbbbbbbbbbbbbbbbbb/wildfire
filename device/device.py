@@ -9,10 +9,14 @@ fireAlertStatus works roughly like the real sensor: it learns a baseline first
 (calibration), then reports 2 when air quality has stayed well above that baseline
 for the last 4 readings, and back to 0 once it drops again.
 
-Simulate smoke on some sensors with SMOKE_DEVICES=device-4,device-5 and
-SMOKE_AT=<seconds after start>.
+Smoke comes from the demo's simulated fire (the Black Saturday replay in
+backend/fire_sim.py): each reading, the sensor asks how much smoke there is at its
+install position, and stops transmitting once the fire has destroyed it. You can also
+force smoke on some sensors with SMOKE_DEVICES=device-4,device-5 and SMOKE_AT=<seconds>.
 """
 import datetime, json, os, random, signal, socket, sys, time
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 ID = os.environ.get("DEVICE_ID") or socket.gethostname()
 EVERY = float(os.environ.get("HEARTBEAT", "5"))
@@ -25,6 +29,8 @@ APP_ID = "wildfire-iot"
 
 TOPOLOGY = os.environ.get("TOPOLOGY_FILE", "/etc/wildfire/topology.json")
 GATEWAY_PORT = int(os.environ.get("GATEWAY_PORT", "9000"))
+WORLD_URL = os.environ.get("WORLD_URL", "http://backend:8080/simulation/fire/at")
+FIRE_SMOKE_IAQ = 320  # how far a full smoke plume pushes air quality up
 
 # Which mesh (location) this sensor belongs to, and its install position, come from
 # topology.json. Sensors have no GPS: the position is recorded when each one is mounted.
@@ -65,7 +71,18 @@ battery = random.uniform(92, 100)
 
 started = time.monotonic()
 history = []  # recent air quality readings
+clean = []  # readings taken in clean air, for learning the baseline
 baseline = None
+generation = None  # the fire replay's; it changes when the dashboard resets everything
+
+def world():
+    """The simulated fire at this sensor's position: {"smoke": 0-1, "sensorBurnt": bool}."""
+    try:
+        with urlopen(f"{WORLD_URL}?{urlencode({'lat': lat, 'lon': lon})}", timeout=1) as res:
+            return json.load(res)
+    except Exception:
+        return {}
+
 
 def radio_available(elapsed, config):
     if not config or elapsed < config["afterSeconds"]:
@@ -83,6 +100,13 @@ while True:
 
     # Smoke builds up over about two minutes once it starts.
     smoke = min(max(0, elapsed - SMOKE_AT), 120) * 2.5 if SMOKE else 0
+    here = world()
+    if generation is not None and here.get("generation") not in (None, generation):
+        # Reset from the dashboard: clean air again (the learned baseline is kept).
+        air, history = clean_air, []
+        print("RESET: back to clean air", flush=True)
+    generation = here.get("generation", generation)
+    smoke += here.get("smoke", 0) * FIRE_SMOKE_IAQ
     air += 0.2 * (clean_air + smoke - air) + random.gauss(0, 2)
     air = max(0, air)
     temperature += random.gauss(0, 0.05) + (0.02 if smoke else 0)
@@ -90,10 +114,17 @@ while True:
     battery = max(0, battery - DRAIN_PER_MIN * EVERY / 60)
 
     history = (history + [air])[-CALIBRATION_READINGS:]
-    if baseline is None and len(history) == CALIBRATION_READINGS:
-        baseline = sum(history) / len(history)
+    # Learn the normal level from clean air only. If smoke arrives before calibration is
+    # done, settle on what has been learnt so far rather than learning the smoke as normal.
+    if baseline is None:
+        if not smoke:
+            clean.append(air)
+        if len(clean) >= CALIBRATION_READINGS or (smoke and clean):
+            baseline = sum(clean) / len(clean)
+        elif smoke:
+            baseline = clean_air
     recent = history[-ALERT_READINGS:]
-    fire = baseline is not None and all(a > baseline + ALERT_ABOVE_BASELINE for a in recent)
+    fire = baseline is not None and len(recent) == ALERT_READINGS and all(a > baseline + ALERT_ABOVE_BASELINE for a in recent)
 
     heartbeat = json.dumps({
         "siteId": SITE_ID,
@@ -109,7 +140,9 @@ while True:
         "batteryPct": round(battery),
         "airQuality": round(air, 1),
     }).encode()
-    if radio_available(elapsed, SENSOR.get("demoIntermittent")):
+    if here.get("sensorBurnt"):
+        pass  # destroyed by the fire: nothing more is transmitted
+    elif radio_available(elapsed, SENSOR.get("demoIntermittent")):
         try:
             radio.sendto(heartbeat, (GATEWAY_HOST, GATEWAY_PORT))
         except OSError as e:
