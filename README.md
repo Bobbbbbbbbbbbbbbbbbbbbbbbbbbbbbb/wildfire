@@ -17,7 +17,7 @@ In addition, our system also uses Telstra's Loss of Connectivity and Location Re
 # 1. Start your cluster (e.g. minikube)
 minikube start
 
-# 2. Add your Telstra sandbox API token
+# 2. Add your Telstra sandbox API token (only Network Availability Token is needed)
 kubectl create secret generic telstra --from-literal=token=<your token>
 
 # 3. Run run script
@@ -27,9 +27,8 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 
 # 5. Play around!
 # Try out the fire simulator with "Start fire replay"
-# We're using mock data for the location and connectivity APIs, which you can test out with "Check now"
-# and "Cut/Restore SIM" respectively
-# Outage data pulls from the sandbox and is available at http://localhost:8000/outages
+# We're using mock data for the location and connectivity APIs, which you can test out with "Check now" and "Cut/Restore SIM" respectively
+# Outage data pulls from the Network Availability sandbox and is available at http://localhost:8000/outages
 ```
 note: when testing fire, it will take some time to establish a proper baseline.
 
