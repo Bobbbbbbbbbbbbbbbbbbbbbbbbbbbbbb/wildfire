@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows } from "./telemetry.js";
+import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows, summarize } from "./telemetry.js";
 
 /** A log row as the backend stores it: the sensor's Dryad-style heartbeat, as its gateway relayed it. */
 const row = (device, timestamp, score, fire = false) => ({
@@ -121,5 +121,30 @@ describe("linePath", () => {
     ];
     const d = linePath(pts, (t) => t, (v) => v, 15);
     assert.equal(d, "M0.0,1.0L5.0,2.0M40.0,3.0L45.0,4.0");
+  });
+});
+
+describe("summarize", () => {
+  const readings = parseLogs([
+    ...log(["device-0", "device-1"], 30, 1000),
+    row("device-2", 1010, 70, true),
+    row("device-1", 1000 + 29 * 5 + 1, 180, true),
+  ]);
+  const now = 1000 + 29 * 5 + 2;
+  const s = summarize(readings, now, { silentAfter: 15 });
+
+  it("splits reporting and silent devices", () => {
+    assert.deepEqual(s.live.map((d) => d.id).sort(), ["device-0", "device-1"]);
+    assert.deepEqual(s.silent.map((d) => d.id), ["device-2"]);
+  });
+
+  it("counts the sensors whose last heartbeat raised a fire alert, if they still report", () => {
+    assert.deepEqual(s.alerts.map((d) => d.id), ["device-1"]);
+    assert.equal(s.highest.id, "device-1");
+  });
+
+  it("counts the last minute and knows the newest reading", () => {
+    assert.equal(s.lastMinute, readings.filter((r) => r.t > now - 60).length);
+    assert.equal(s.newest, readings.at(-1).t);
   });
 });

@@ -284,6 +284,12 @@ h1 {
 .panel-error p {
   margin-bottom: 10px;
 }
+.panel-note {
+  margin-top: 12px;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
 
 /* ---------- KPIs: one container split by 1px dividers ---------- */
 .kpis {
@@ -912,6 +918,15 @@ h1 {
   text-align: left;
 }
 .loc-checked .text-action {
+  font-size: 12px;
+}
+.loc-health {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--warning);
   font-size: 12px;
 }
 .loc-checked .text-action:disabled {

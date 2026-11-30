@@ -120,7 +120,12 @@ export function readingAt(rows, t) {
   return rows[upperBound(rows, t) - 1] ?? null;
 }
 
-export function summarize(readings, now) {
+/**
+ * Per-device state at `now`. `silentAfter` is how long without a heartbeat before a
+ * device counts as silent. `alerts` are the reporting devices whose last heartbeat carried
+ * the sensor's own fire alert.
+ */
+export function summarize(readings, now, { silentAfter = SILENT_AFTER_S } = {}) {
   const byDevice = new Map();
   for (const r of readings) {
     if (!byDevice.has(r.device)) byDevice.set(r.device, []);
@@ -140,27 +145,23 @@ export function summarize(readings, now) {
       lastSeen: last.t,
       age,
       change: ref ? last.score - ref.score : null, // vs 1 min before its last reading
-      silent: age > SILENT_AFTER_S,
+      silent: age > silentAfter,
     };
   });
 
-  // Reporting first, highest risk first; silent devices after, most recent first.
+  // Reporting first, worst air first; silent devices after, most recent first.
   devices.sort((a, b) =>
     a.silent !== b.silent ? (a.silent ? 1 : -1) : a.silent ? b.lastSeen - a.lastSeen : b.score - a.score
   );
 
   const live = devices.filter((d) => !d.silent);
+  const silent = devices.filter((d) => d.silent);
   const highest = live[0] ?? null;
   const lastMinute = readings.length - upperBound(readings, now - 60);
   const alerts = live.filter((d) => d.fire);
   const newest = readings.length ? readings[readings.length - 1].t : null;
 
-  console.assert(
-    live.length + devices.filter((d) => d.silent).length === devices.length,
-    "device counts do not add up"
-  );
-
-  return { devices, live, highest, lastMinute, alerts, newest };
+  return { devices, live, silent, highest, lastMinute, alerts, newest };
 }
 
 /** Round, even axis steps with the top tick above the maximum. */

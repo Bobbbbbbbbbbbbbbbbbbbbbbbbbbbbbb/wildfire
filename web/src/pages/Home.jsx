@@ -19,7 +19,7 @@ import {
   fmtTime,
   summarize,
 } from "../lib/telemetry";
-import { meshState } from "../lib/mesh";
+import { meshFrom, meshState, splitByRegistry } from "../lib/mesh";
 
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
@@ -64,23 +64,53 @@ function LockIcon({ locked }) {
   );
 }
 
-function Finding({ summary, stalled }) {
-  const { live, highest, alerts, devices } = summary;
+const sensorsPhrase = (n) => (n === 1 ? "the only sensor" : n === 2 ? "both sensors" : `all ${n} sensors`);
+const listPhrase = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/**
+ * A mesh none of whose sensors is heard, from the backend's classification (GET /meshes).
+ * Whether its gateway is up says if the trouble is the area or the link.
+ */
+function cutOffPhrase(m) {
+  const state = m.classification === "mesh-outage" ? "down" : "up";
+  return `${sensorsPhrase(m.sensors.length)} in ${m.suburb} (${m.gateway.id} is ${state})`;
+}
+
+/** One or two sentences: fire alerts, what has gone quiet, and the rest. */
+function Finding({ summary, stalled, cutOff }) {
+  const { live, silent, highest, alerts, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
   if (stalled) {
     return `No heartbeat from any device for ${fmtAge(stalled.age)}. The devices may be fine: the backend may have stopped receiving from the broker.`;
   }
-  if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
+  const sentences = [];
   if (alerts.length) {
     const d = alerts[0];
-    return `${d.short} raised a fire alert, air quality ${d.score}${
-      alerts.length > 1 ? `, with ${alerts.length - 1} more alerting` : ""
-    }.`;
+    sentences.push(
+      `${d.short} raised a fire alert, air quality ${d.score}${
+        alerts.length > 1 ? `, with ${alerts.length - 1} more alerting` : ""
+      }.`
+    );
   }
-  const change = fmtChange(highest.change);
-  return `No fire alerts from the ${live.length} reporting devices. Worst air is ${highest.short} at ${
-    highest.score
-  }${change ? `, ${change} on 1 min before` : ""}.`;
+  if (silent.length) {
+    const including = cutOff.length ? `, including ${listPhrase(cutOff.map(cutOffPhrase))}` : "";
+    sentences.push(
+      silent.length === 1 && !cutOff.length
+        ? `${silent[0].short} is silent, last heard ${fmtAge(silent[0].age)} ago.`
+        : `${silent.length} devices are silent${including}.`
+    );
+  }
+  if (!alerts.length && highest) {
+    const change = fmtChange(highest.change);
+    sentences.push(
+      silent.length
+        ? `No fire alerts from the other ${live.length}; worst air is ${highest.short} at ${highest.score}.`
+        : `No fire alerts from the ${live.length} reporting devices. Worst air is ${highest.short} at ${highest.score}${
+            change ? `, ${change} on 1 min before` : ""
+          }.`
+    );
+  }
+  return sentences.join(" ");
 }
 
 function Kpis({ summary }) {
@@ -192,7 +222,7 @@ function MeshHeader({ mesh, stale }) {
   );
 }
 
-function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
+function DeviceList({ summary, meshes, unregistered, selectedId, onSelect, meshStale }) {
   const [showSilent, setShowSilent] = useState(false);
   const live = summary.devices.filter((d) => !d.silent);
   const silent = summary.devices.filter((d) => d.silent);
@@ -210,7 +240,9 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
     <section className="panel devices" aria-labelledby="devices-title">
       <header className="panel-head">
         <h2 id="devices-title">Devices</h2>
-        <span className="panel-meta num">{live.length} reporting</span>
+        <span className="panel-meta num">
+          {live.length} reporting{silent.length ? ` · ${silent.length} silent` : ""}
+        </span>
       </header>
       <table className="table">
         <thead>
@@ -249,6 +281,19 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
           )}
         </tbody>
       </table>
+      {unregistered.length > 0 && (
+        <p className="panel-note" role="note">
+          Ignoring heartbeats from{" "}
+          {unregistered.map((u, i) => (
+            <span key={u.id}>
+              {i ? ", " : ""}
+              <span className="mono">{u.id}</span>
+            </span>
+          ))}
+          : {unregistered.length === 1 ? "it isn't" : "they aren't"} in the gateway registry, so{" "}
+          {unregistered.length === 1 ? "it" : "they"} could be misconfigured or spoofed.
+        </p>
+      )}
       {silent.length > 0 && (
         <button type="button" className="text-action" onClick={() => setShowSilent((s) => !s)}>
           {showSilent ? "Hide silent devices" : `Show ${silent.length} silent ${silent.length === 1 ? "device" : "devices"}`}
@@ -332,8 +377,14 @@ export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
   const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
+  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
 
-  const readings = useMemo(() => allReadings ?? [], [allReadings]);
+  const { registry } = useMemo(() => meshFrom(locations), [locations]);
+  const { accepted: readings, unregistered } = useMemo(
+    () => splitByRegistry(allReadings ?? [], registry),
+    [allReadings, registry]
+  );
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
 
   // The backend answers but nothing has reported for longer than the silence threshold:
@@ -348,9 +399,14 @@ export default function Home() {
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
-  const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
+  const isStalled = stalled !== null;
+  // Meshes none of whose sensors is heard, as the backend classifies them (GET /meshes).
+  // While the whole feed is stalled, that says more about the backend than about any mesh.
+  const cutOff = useMemo(
+    () => (isStalled ? [] : meshes.filter((m) => m.classification === "sensors-lost" || m.classification === "mesh-outage")),
+    [isStalled, meshes]
+  );
+  const silentIds = useMemo(() => new Set(summary.silent.map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -364,7 +420,7 @@ export default function Home() {
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
           <p className="finding">
-            {allReadings ? <Finding summary={summary} stalled={stalled} /> : "Connecting to the backend…"}
+            {allReadings ? <Finding summary={summary} stalled={stalled} cutOff={cutOff} /> : "Connecting to the backend…"}
             {widerOutage && !stalled && (
               <>
                 {" "}
@@ -403,6 +459,7 @@ export default function Home() {
               selectedId={selectedId}
               selectedGateway={pickedGateway}
               silentIds={silentIds}
+              stalled={Boolean(stalled)}
               onSelect={setPicked}
               onCheck={checkLocation}
               checking={checking}
@@ -472,7 +529,14 @@ export default function Home() {
           </ErrorBoundary>
 
           <ErrorBoundary name="Devices">
-            <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
+            <DeviceList
+              summary={summary}
+              meshes={meshes}
+              unregistered={unregistered}
+              selectedId={selectedId}
+              onSelect={setPicked}
+              meshStale={paused || meshError}
+            />
           </ErrorBoundary>
           <ErrorBoundary name="Latest heartbeats">
             <HeartbeatLog readings={readings} />
