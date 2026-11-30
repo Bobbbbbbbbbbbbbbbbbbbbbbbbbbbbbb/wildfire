@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /*
-  Wildfire IoT — "data terminal" app style on a deep-blue ground.
-  Colour budget: the ember hue is data only (the selected series, the mark);
+  ApiNet — "data terminal" app style on a deep-blue ground.
+  Colour budget: the orange data hue is data only (the selected series, the mark);
   the blue accent is only ever a 1px selection line. Everything else is ink and two greys.
 */
 :root {
@@ -19,7 +19,7 @@
   --faint: #8492ab; /* meta, ticks */
 
   --accent: #5b9bff; /* selection line only */
-  --data: #ff8f45; /* the one data hue: ember */
+  --data: #ff8f45; /* the one data hue: orange */
   --other: #34446a; /* non-selected series */
 
   --positive: #3fc07a;
@@ -234,6 +234,18 @@ h1 {
 .devices {
   display: flex;
   flex-direction: column;
+  max-height: 560px; /* a long list scrolls inside the panel instead of growing the row */
+}
+.devices-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.devices-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 .devices .text-action {
   margin-top: auto;
@@ -311,6 +323,8 @@ h1 {
 /* ---------- Chart ---------- */
 .chart-panel {
   padding-bottom: 12px;
+  /* Keep its own height: a long device list beside it must not stretch the chart panel. */
+  align-self: start;
 }
 .chart {
   position: relative;
@@ -494,14 +508,6 @@ h1 {
 
 .devices .text-action {
   font-size: 12px;
-}
-
-/* Heartbeat arrivals are animated in HeartbeatLog.jsx (FLIP); the clip hides the row sliding out. */
-.log-clip {
-  overflow: hidden;
-}
-.log-row {
-  will-change: transform;
 }
 
 /* ---------- Chart hover ---------- */
