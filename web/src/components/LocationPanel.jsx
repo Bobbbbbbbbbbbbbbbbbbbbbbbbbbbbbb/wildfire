@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import LocationMap from "./LocationMap";
 import { fmtClock } from "../lib/telemetry";
 import { meshState } from "../lib/mesh";
@@ -40,6 +41,37 @@ function Detail({ g }) {
   );
 }
 
+/**
+ * Each gateway's simulated cellular link (GET /connectivity/simulation, mock mode only),
+ * and setLink() to cut or restore a SIM. Cutting it makes Telstra's Loss of Connectivity
+ * API report the SIM gone (after its detection delay) and takes the gateway offline.
+ */
+function useLinks() {
+  const [links, setLinks] = useState(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch("/api/connectivity/simulation")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => alive && setLinks(d))
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 3000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [tick]);
+  const setLink = (gateway, scenario) =>
+    fetch("/api/connectivity/simulation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gateway, scenario }),
+    }).finally(() => setTick((n) => n + 1));
+  return { links, setLink };
+}
+
 function reasonText(g) {
   if (g.reason === "silent") return `after ${g.trigger ?? "a sensor"} went silent`;
   if (g.reason === "manual") return "on request";
@@ -59,7 +91,7 @@ export default function LocationPanel({
   checking,
   fire,
 }) {
-  const source = locations.find((l) => l.kind === "gateway")?.source;
+  const { links, setLink } = useLinks();
   const gateways = locations.filter((l) => l.kind === "gateway");
   const meshAt = new Map(meshes.map((m) => [m.id ?? m.postcode, m]));
   const heard = new Set(locations.filter((l) => l.kind === "sensor").map((l) => l.device));
@@ -128,6 +160,26 @@ export default function LocationPanel({
                   >
                     {checking.has(g.device) ? "Checking…" : "Check now"}
                   </button>
+                  {links?.[g.device] &&
+                    (links[g.device].cellularState === "disconnected" ? (
+                      <button
+                        type="button"
+                        className="text-action"
+                        onClick={() => setLink(g.device, "connected")}
+                        title="Bring this gateway's SIM back on the network"
+                      >
+                        Restore SIM
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-action is-danger"
+                        onClick={() => setLink(g.device, "cellular_outage")}
+                        title="Simulate this gateway's SIM losing the network: Telstra sends a Loss of Connectivity event about 20 s later"
+                      >
+                        Cut SIM
+                      </button>
+                    ))}
                 </span>
                 <span className="loc-sensors" aria-label={`Sensors relaying through ${g.device}`}>
                   {g.sensors.map((d) => {

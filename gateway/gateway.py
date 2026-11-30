@@ -116,7 +116,9 @@ def fire_watch():
     query = urlencode({"lat": gw["latitude"], "lon": gw["longitude"]})
     global demo_round
     burnt = False
+    cut = False  # offline because the dashboard cut this gateway's SIM
     generation = None
+    sim_url = os.environ.get("DEMO_CONTROL_URL", "http://backend:8080/connectivity/simulation")
     while True:
         time.sleep(EVERY)
         try:
@@ -124,11 +126,32 @@ def fire_watch():
                 here = json.load(res)
         except Exception:
             continue
+        # SIM cut from the dashboard: with no cellular link the gateway can't reach the
+        # broker, so it goes quiet (and its Last Will fires); it comes back when restored.
+        try:
+            with urlopen(sim_url, timeout=2) as res:
+                link = json.load(res).get(GATEWAY_ID, {})
+        except Exception:
+            link = None
+        if link is not None:
+            down = link.get("cellularState") == "disconnected"
+            if down and not cut:
+                if not failed.is_set():
+                    with publish_lock:
+                        failed.set()
+                        c.publish(f"gateways/{GATEWAY_ID}/status", "offline", qos=1, retain=True)
+                cut = True  # also covers a demo fault or fire that cut the link, so Restore works
+                print("SIM cut:", GATEWAY_ID, link.get("scenario"), flush=True)
+            elif cut and not down:
+                failed.clear()
+                publish(f"gateways/{GATEWAY_ID}/status", "online", qos=1, retain=True)
+                cut = False
+                print("SIM restored:", GATEWAY_ID, flush=True)
         now_burnt = bool(here.get("gatewayBurnt"))
         if generation is not None and here.get("generation") != generation:
             # The dashboard reset everything: come back up as if freshly started.
             failed.clear()
-            burnt = False
+            burnt = cut = False
             with lock:
                 online.clear()
                 last_heard.clear()

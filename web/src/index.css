@@ -932,6 +932,11 @@ h1 {
 }
 .loc-checked .text-action {
   font-size: 12px;
+  white-space: nowrap;
+}
+.loc-checked .text-action.is-danger {
+  color: var(--pill-negative-ink);
+  text-decoration-color: var(--negative);
 }
 .loc-checked .text-action:disabled {
   color: var(--faint);

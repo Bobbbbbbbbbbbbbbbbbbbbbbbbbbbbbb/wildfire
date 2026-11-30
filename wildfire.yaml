@@ -61,7 +61,10 @@ spec:
           env:
             - { name: BROKER_HOST, value: mosquitto }
             - { name: TELSTRA_CHECK_INTERVAL, value: "30" }
-            - { name: TELSTRA_API_TOKEN, value: "REPLACE_WITH_YOUR_TOKEN" }
+            # The Telstra token lives in a Kubernetes Secret, never in git. Create it with:
+            #   kubectl create secret generic telstra --from-literal=token=<your token>
+            - name: TELSTRA_API_TOKEN
+              valueFrom: { secretKeyRef: { name: telstra, key: token, optional: true } }
             - { name: LOC_MSISDN, value: "61412345678,61912345678" }
             - { name: LOC_NOTIFICATION_URL, value: "https://example.com/notifications" }
       volumes:
