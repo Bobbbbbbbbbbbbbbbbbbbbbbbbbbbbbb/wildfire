@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appendLogs, decimate, linePath, maxOf, parseLogs, readingNear, sliceRows, summarize } from "./telemetry.js";
+import {
+  appendLogs,
+  decimate,
+  fmtAge,
+  fmtChange,
+  heartbeatInterval,
+  linePath,
+  maxOf,
+  parseLogs,
+  readingNear,
+  sliceRows,
+  summarize,
+} from "./telemetry.js";
 
 /** A log row as the backend stores it: the sensor's Dryad-style heartbeat, as its gateway relayed it. */
 const row = (device, timestamp, score, fire = false) => ({
@@ -111,6 +123,15 @@ describe("decimate", () => {
   });
 });
 
+describe("fmtAge", () => {
+  it("rounds before splitting into minutes and seconds", () => {
+    assert.equal(fmtAge(1559.7), "26 m 00 s");
+    assert.equal(fmtAge(59.6), "1 m 00 s");
+    assert.equal(fmtAge(42.2), "42 s");
+    assert.equal(fmtAge(7322), "2 h 2 m");
+  });
+});
+
 describe("linePath", () => {
   it("lifts the pen across gaps longer than the threshold", () => {
     const pts = [
@@ -146,5 +167,18 @@ describe("summarize", () => {
   it("counts the last minute and knows the newest reading", () => {
     assert.equal(s.lastMinute, readings.filter((r) => r.t > now - 60).length);
     assert.equal(s.newest, readings.at(-1).t);
+  });
+
+  it("measures the heartbeat interval from the data", () => {
+    assert.equal(heartbeatInterval(s.live), 5);
+  });
+});
+
+describe("fmtChange", () => {
+  it("rounds to the tenth that air quality is reported in", () => {
+    assert.equal(fmtChange(1.26), "+1.3");
+    assert.equal(fmtChange(-12), "−12");
+    assert.equal(fmtChange(0.04), "0");
+    assert.equal(fmtChange(null), null);
   });
 });

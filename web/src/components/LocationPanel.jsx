@@ -145,7 +145,7 @@ export default function LocationPanel({
                 </button>
                 {!stalled && <Health g={g} heard={heard} silentIds={silentIds} />}
                 <span className="loc-checked">
-                  <span className="num">
+                  <span className="num loc-checked-text">
                     Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
                   </span>
                   <button

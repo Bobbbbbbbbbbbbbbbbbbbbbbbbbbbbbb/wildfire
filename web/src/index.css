@@ -918,7 +918,13 @@ h1 {
   text-align: left;
 }
 .loc-checked .text-action {
+  flex: none;
   font-size: 12px;
+  white-space: nowrap;
+}
+.loc-checked-text {
+  min-width: 0;
+  text-align: left;
 }
 .loc-health {
   display: flex;

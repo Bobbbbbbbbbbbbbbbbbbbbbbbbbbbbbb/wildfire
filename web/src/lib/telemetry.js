@@ -164,6 +164,17 @@ export function summarize(readings, now, { silentAfter = SILENT_AFTER_S } = {}) 
   return { devices, live, silent, highest, lastMinute, alerts, newest };
 }
 
+/** Median gap between one device's consecutive heartbeats: the interval devices actually use. */
+export function heartbeatInterval(devices) {
+  const gaps = [];
+  for (const d of devices) {
+    for (let i = Math.max(1, d.rows.length - 12); i < d.rows.length; i++) gaps.push(d.rows[i].t - d.rows[i - 1].t);
+  }
+  if (!gaps.length) return null;
+  gaps.sort((a, b) => a - b);
+  return gaps[gaps.length >> 1];
+}
+
 /** Round, even axis steps with the top tick above the maximum. */
 export function niceScale(max, ticks = 4) {
   const raw = Math.max(1, max) / ticks;
@@ -183,8 +194,9 @@ export const fmtClock = (t) =>
   new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function fmtAge(s) {
-  if (s < 60) return `${Math.round(s)} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} m ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+  s = Math.round(s); // rounding first: 1559.7 s is "26 m 00 s", not "25 m 60 s"
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m`;
 }
 
