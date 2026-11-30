@@ -118,17 +118,14 @@ function Kpis({ locations, outages }) {
       <div className="kpi kpi-lead">
         <span className="kpi-label">Current outages</span>
         <span className="kpi-value num">{current.length}</span>
-        <span className="kpi-sub">{current.filter((o) => !o.is_planned).length} unplanned</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Near future</span>
         <span className="kpi-value num">{near.length}</span>
-        <span className="kpi-sub">{planned(near)} planned</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Far future</span>
         <span className="kpi-value num">{far.length}</span>
-        <span className="kpi-sub">{planned(far)} planned</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Locations monitored</span>
@@ -136,7 +133,6 @@ function Kpis({ locations, outages }) {
           {ok}
           <span className="unit"> / {locations.length}</span>
         </span>
-        <span className="kpi-sub">Responding without error</span>
       </div>
     </section>
   );
@@ -248,7 +244,6 @@ export default function Outages() {
     <main className="canvas">
       <header className="title-row">
         <div>
-          <p className="scope">Wildfire IoT · network</p>
           <h1>Outages</h1>
           <p className="finding">
             {raw ? <Finding locations={locations} outages={outages} /> : error ? "Could not load outages." : "Loading outages…"}
@@ -276,7 +271,7 @@ export default function Outages() {
 
           <section className="panel" aria-labelledby="outages-title">
             <header className="panel-head">
-              <h2 id="outages-title">{selected ? `Outages, ${selected}` : "Outages, all locations"}</h2>
+              <h2 id="outages-title">{selected ? `Outages, ${selected}` : "All Outages"}</h2>
               {selected && (
                 <button type="button" className="text-action" onClick={() => setPicked(null)}>
                   Show all locations

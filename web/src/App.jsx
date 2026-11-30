@@ -20,7 +20,6 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="outages" element={<Outages />} />
-          {/* Add new pages here, e.g. <Route path="devices" element={<Devices />} /> */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

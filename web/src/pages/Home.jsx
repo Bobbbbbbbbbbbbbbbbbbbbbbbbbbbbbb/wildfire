@@ -126,15 +126,6 @@ function Kpis({ summary }) {
       <div className="kpi kpi-lead">
         <span className="kpi-label">Worst air quality</span>
         <span className="kpi-value num">{highest ? highest.score : <span className="dash">—</span>}</span>
-        <span className="kpi-sub">
-          {highest ? (
-            <>
-              <span className="mono">{highest.short}</span> · {fmtChange(highest.change) ?? "—"} on 1 min before
-            </>
-          ) : (
-            "No device reporting"
-          )}
-        </span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Devices reporting</span>
@@ -142,17 +133,14 @@ function Kpis({ summary }) {
           {live.length}
           <span className="unit"> / {devices.length}</span>
         </span>
-        <span className="kpi-sub">Silent after {SILENT_AFTER_S} s without a heartbeat</span>
       </div>
       <div className="kpi">
         <span className="kpi-label">Fire alerts</span>
         <span className="kpi-value num">{alerts.length}</span>
-        <span className="kpi-sub">Raised by each sensor's own smoke detection</span>
       </div>
       <div className="kpi">
-        <span className="kpi-label">Heartbeats, last minute</span>
+        <span className="kpi-label">Heartbeats</span>
         <span className="kpi-value num">{lastMinute}</span>
-        <span className="kpi-sub">One per device every 5 s</span>
       </div>
     </section>
   );
@@ -294,34 +282,6 @@ function DeviceList({ summary, meshes, selectedId, onSelect, meshStale }) {
   );
 }
 
-function Feed() {
-  // Facts from device/device.py, backend/logic.py and wildfire.yaml.
-  const rows = [
-    ["Broker", "mosquitto:1883"],
-    ["Heartbeat topic", "devices/+/hb"],
-    ["Status topic", "devices/+/status"],
-    ["Heartbeat every", "5 s"],
-    ["Silent after", `${SILENT_AFTER_S} s`],
-    ["Backend endpoint", "GET /logs :8080"],
-    ["Dashboard polls every", `${POLL_MS / 1000} s`],
-  ];
-  return (
-    <section className="panel feed" aria-labelledby="feed-title">
-      <header className="panel-head">
-        <h2 id="feed-title">Feed</h2>
-      </header>
-      <dl className="kv">
-        {rows.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd className="mono">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
 function Skeleton() {
   return (
     <div className="skeleton" aria-busy="true" aria-label="Loading">
@@ -363,7 +323,6 @@ export default function Home() {
     <main className="canvas">
         <header className="title-row">
           <div>
-            <p className="scope">Wildfire IoT · minikube</p>
             <h1>Sensor overview</h1>
             <p className="finding">
               {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
@@ -476,7 +435,6 @@ export default function Home() {
 
             <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
             <HeartbeatLog readings={readings} />
-            <Feed />
           </div>
         )}
     </main>

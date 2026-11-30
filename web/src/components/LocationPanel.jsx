@@ -84,7 +84,7 @@ export default function LocationPanel({
         <span className="panel-meta">
           {error
             ? "Couldn't load locations"
-            : `Gateway areas from Telstra ${source === "sandbox" ? "sandbox" : "sandbox responses (saved)"} · install positions simulated`}
+            : `Locations of installed devices`}
         </span>
       </header>
       <div className="locations-body">
@@ -97,9 +97,6 @@ export default function LocationPanel({
           onSelect={onSelect}
         />
         <div className="loc-side">
-          <p className="loc-note">
-            Only gateways carry a SIM. Sensors relay to them over LoRa and keep the position recorded at install.
-          </p>
           <ul className="loc-list">
             {gateways.map((g) => {
               const mesh = meshAt.get(g.mesh);
