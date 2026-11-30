@@ -22,11 +22,6 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 
 # 3. Run run script
 ./run.sh
-
-# 3. Run frontend locally
-cd web
-npm i
-npm run dev
 ```
 
 Run script assumes minikube is used.
