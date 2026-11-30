@@ -27,26 +27,61 @@ export function shortId(id) {
 }
 
 /**
- * Raw log rows -> [{ device, t, score, fire }] sorted by time. score is the heartbeat's
- * airQuality; fire is its fireAlertStatus (2 = smoke or fire). Malformed payloads are skipped.
+ * One raw log row -> { device, t, score, fire }, or null when it isn't a heartbeat. score is
+ * the heartbeat's airQuality; fire is its fireAlertStatus (2 = smoke or fire).
  */
+export function parseRow(row) {
+  let score = NaN;
+  let fire = false;
+  try {
+    const hb = JSON.parse(row.payload);
+    score = Number(hb.airQuality);
+    fire = hb.fireAlertStatus === 2;
+  } catch {
+    /* not a heartbeat payload */
+  }
+  if (!Number.isFinite(score) || !Number.isFinite(row?.timestamp) || typeof row.device !== "string") return null;
+  return { device: row.device, t: row.timestamp, score, fire };
+}
+
+/** Raw log rows -> [{ device, t, score, fire }] sorted by time. Malformed payloads are skipped. */
 export function parseLogs(raw) {
   const out = [];
   for (const row of raw ?? []) {
-    let score = NaN;
-    let fire = false;
-    try {
-      const hb = JSON.parse(row.payload);
-      score = Number(hb.airQuality);
-      fire = hb.fireAlertStatus === 2;
-    } catch {
-      /* not a heartbeat payload */
-    }
-    if (Number.isFinite(score) && Number.isFinite(row.timestamp)) {
-      out.push({ device: row.device, t: row.timestamp, score, fire });
-    }
+    const r = parseRow(row);
+    if (r) out.push(r);
   }
   return out.sort((a, b) => a.t - b.t);
+}
+
+const rowKey = (row) => (row ? `${row.device}@${row.timestamp}` : null);
+
+/**
+ * parseLogs for an append-only log: parses only the rows added since `prev`, so a poll
+ * costs the new rows rather than the whole history. Starts over when the log shrank or
+ * its first row changed (the backend restarted). Returns `prev` itself when nothing changed.
+ */
+export function appendLogs(prev, raw) {
+  const rows = raw ?? [];
+  const first = rowKey(rows[0]);
+  const fresh = !prev || rows.length < prev.count || first !== prev.first;
+  if (!fresh && rows.length === prev.count) return prev;
+
+  const base = fresh ? [] : prev.readings;
+  const added = [];
+  for (let i = fresh ? 0 : prev.count; i < rows.length; i++) {
+    const r = parseRow(rows[i]);
+    if (r) added.push(r);
+  }
+  const readings = base.concat(added);
+  // The backend stamps rows as they arrive, so they come in time order; sort only if not.
+  for (let i = Math.max(1, base.length); i < readings.length; i++) {
+    if (readings[i].t < readings[i - 1].t) {
+      readings.sort((a, b) => a.t - b.t);
+      break;
+    }
+  }
+  return { count: rows.length, first, readings };
 }
 
 /** Largest value without spreading: Math.max(...values) throws past ~125k values. */
@@ -56,14 +91,33 @@ export function maxOf(values, init = -Infinity) {
   return m;
 }
 
-// Last reading at or before time t (rows sorted by time).
-function readingAt(rows, t) {
-  let found = null;
-  for (const r of rows) {
-    if (r.t <= t) found = r;
-    else break;
+/** Index of the first row with r.t >= t (rows sorted by time); rows.length if none. */
+export function lowerBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t < t) lo = mid + 1;
+    else hi = mid;
   }
-  return found;
+  return lo;
+}
+
+/** Index of the first row with r.t > t (rows sorted by time); rows.length if none. */
+export function upperBound(rows, t) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Last reading at or before time t (rows sorted by time). */
+export function readingAt(rows, t) {
+  return rows[upperBound(rows, t) - 1] ?? null;
 }
 
 export function summarize(readings, now) {
@@ -97,7 +151,7 @@ export function summarize(readings, now) {
 
   const live = devices.filter((d) => !d.silent);
   const highest = live[0] ?? null;
-  const lastMinute = readings.filter((r) => r.t > now - 60).length;
+  const lastMinute = readings.length - upperBound(readings, now - 60);
   const alerts = live.filter((d) => d.fire);
 
   console.assert(
@@ -166,20 +220,18 @@ export function timeTicks(start, end, maxLabels) {
 
 /** Rows inside [start, end] plus one either side, so lines run to the plot's edges. */
 export function sliceRows(rows, start, end) {
-  let i = rows.findIndex((r) => r.t >= start);
-  if (i === -1) return rows.length ? [rows.at(-1)] : [];
-  let j = rows.findIndex((r) => r.t > end);
-  if (j === -1) j = rows.length;
+  const i = lowerBound(rows, start);
+  if (i === rows.length) return rows.length ? [rows.at(-1)] : [];
+  const j = upperBound(rows, end);
   return rows.slice(Math.max(0, i - 1), Math.min(rows.length, j + 1));
 }
 
 /** The reading nearest to t, if one lies within tolerance seconds. */
 export function readingNear(rows, t, tolerance) {
+  const i = lowerBound(rows, t);
   let best = null;
-  for (const r of rows) {
-    const d = Math.abs(r.t - t);
-    if (d <= tolerance && (!best || d < Math.abs(best.t - t))) best = r;
-    if (r.t > t + tolerance) break;
+  for (const r of [rows[i - 1], rows[i]]) {
+    if (r && Math.abs(r.t - t) <= tolerance && (!best || Math.abs(r.t - t) < Math.abs(best.t - t))) best = r;
   }
   return best;
 }

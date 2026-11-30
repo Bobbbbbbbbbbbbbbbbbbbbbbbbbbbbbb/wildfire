@@ -1,12 +1,13 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
-import useLocations from "../components/useLocations";
-import useMeshes from "../components/useMeshes";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
+import useHeartbeats from "../components/useHeartbeats";
+import useLocations from "../components/useLocations";
+import useMeshes from "../components/useMeshes";
 import {
   SILENT_AFTER_S,
   WINDOW_S,
@@ -15,12 +16,10 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
-  parseLogs,
   summarize,
 } from "../lib/telemetry";
 import { meshState } from "../lib/mesh";
 
-const POLL_MS = 1000;
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
 /**
@@ -62,46 +61,6 @@ function LockIcon({ locked }) {
       />
     </svg>
   );
-}
-
-function useHeartbeats(paused) {
-  const [raw, setRaw] = useState(null); // null = first load still pending
-  const [error, setError] = useState(false);
-  const [lastGood, setLastGood] = useState(null);
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (paused) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/logs")
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((data) => {
-          if (!alive) return;
-          const t = Date.now() / 1000;
-          setRaw(data);
-          setError(false);
-          setLastGood(t);
-          setNow(t);
-        })
-        .catch(() => {
-          if (!alive) return;
-          setError(true);
-          setNow(Date.now() / 1000);
-        });
-    load();
-    const id = setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [paused, attempt]);
-
-  return { raw, error, lastGood, now, retry: () => setAttempt((n) => n + 1) };
 }
 
 function Finding({ summary }) {
@@ -304,7 +263,7 @@ function Feed() {
     ["Heartbeat every", "5 s"],
     ["Silent after", `${SILENT_AFTER_S} s`],
     ["Backend endpoint", "GET /logs :8080"],
-    ["Dashboard polls every", `${POLL_MS / 1000} s`],
+    ["Dashboard polls every", "1 s or slower"],
   ];
   return (
     <section className="panel feed" aria-labelledby="feed-title">
@@ -341,9 +300,9 @@ function Skeleton() {
 export default function Home() {
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
-  const { raw, error, lastGood, now, retry } = useHeartbeats(paused);
+  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused);
 
-  const readings = useMemo(() => parseLogs(raw), [raw]);
+  const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
@@ -367,7 +326,7 @@ export default function Home() {
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
           <p className="finding">
-            {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
+            {allReadings ? <Finding summary={summary} /> : "Connecting to the backend…"}
             {widerOutage && (
               <>
                 {" "}
@@ -396,7 +355,7 @@ export default function Home() {
         </div>
       </header>
 
-      {raw === null && !error ? (
+      {allReadings === null && !error ? (
         <Skeleton />
       ) : (
         <div className="grid">
