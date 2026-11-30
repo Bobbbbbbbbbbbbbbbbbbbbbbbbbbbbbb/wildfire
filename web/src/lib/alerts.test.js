@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   computeAlerts,
   duplicateEpisodes,
+  estimateSpread,
   intersectIntervals,
   riseAt,
   fireEpisodes,
@@ -11,6 +12,7 @@ import {
   spikeEpisodes,
   stuckEpisodes,
 } from "./alerts.js";
+import { bearingDeg, offsetPoint, projector } from "./geo.js";
 import { DEFAULT_RULES } from "./rules.js";
 import { summarize } from "./telemetry.js";
 
@@ -123,6 +125,40 @@ describe("episode detectors", () => {
   });
 });
 
+describe("estimateSpread", () => {
+  const origin = gateways[0].position;
+  const front = (bearing, speed, t0 = 1000) =>
+    sensors.map((s) => {
+      const { toXY } = projector(origin);
+      const [x, y] = toXY(s.position);
+      const along = x * Math.sin((bearing * Math.PI) / 180) + y * Math.cos((bearing * Math.PI) / 180);
+      return { device: s.device, position: s.position, t: t0 + along / speed };
+    });
+
+  it("recovers the direction and speed of a moving front", () => {
+    const s = estimateSpread(front(135, 0.8));
+    assert.ok(s.ok, s.reason);
+    assert.ok(Math.abs(s.bearing - 135) < 1, `bearing ${s.bearing}`);
+    assert.ok(Math.abs(s.speed - 0.8) < 0.01, `speed ${s.speed}`);
+    assert.equal(s.compass, "SE");
+    assert.ok(s.r2 > 0.99);
+  });
+
+  it("projects arrival further along the front", () => {
+    const s = estimateSpread(front(135, 0.8).slice(0, 6)); // NW and Central clusters only
+    const ahead = offsetPoint(gateways[1].position, 135, 800);
+    assert.ok(s.predict(ahead) - s.predict(gateways[1].position) > 900); // 800 m at 0.8 m/s = 1000 s
+  });
+
+  it("declines without enough sensors, in a line, or with times that don't fit a front", () => {
+    assert.equal(estimateSpread(front(135, 0.8).slice(0, 2)).ok, false);
+    const line = [0, 1, 2, 3].map((i) => ({ device: `x${i}`, position: offsetPoint(origin, 90, i * 300), t: i * 100 }));
+    assert.match(estimateSpread(line).reason, /line/);
+    const scrambled = front(135, 0.8).map((a, i) => ({ ...a, t: 1000 + ((i * 7919) % 13) * 300 }));
+    assert.equal(estimateSpread(scrambled).ok, false);
+  });
+});
+
 describe("computeAlerts", () => {
   it("raises nothing for a calm, healthy mesh", () => {
     const now = 600;
@@ -140,6 +176,20 @@ describe("computeAlerts", () => {
     const both = pair.alerts.filter((a) => a.kind === "fire-alert");
     assert.equal(both.length, 2);
     assert.ok(both.every((a) => a.severity === "critical" && a.corroborated));
+  });
+
+  it("corroborates with a satellite hotspot and raises a level on danger days", () => {
+    const now = 600;
+    const readings = history(now, (id, t) => (id === "device-3" && t >= 300 ? 60 : 10));
+    const spot = { id: "h1", position: offsetPoint(sensors[3].position, 45, 1200), time: now - 3600, satellite: "NOAA 20", sensor: "VIIRS", confidence: 80 };
+    const withSpot = run(readings, now, { hotspots: [spot] });
+    assert.equal(withSpot.alerts.find((a) => a.kind === "fire-alert").severity, "critical");
+    assert.ok(withSpot.alerts.some((a) => a.kind === "hotspot" && a.subject === "gateway-1"));
+
+    const danger = { district: "Central", rating: "EXTREME", extreme: true, ban: true, escalate: true, catastrophic: false, dayStart: 0 };
+    const onBadDay = run(readings, now, { danger });
+    assert.equal(onBadDay.alerts.find((a) => a.kind === "fire-alert").severity, "critical");
+    assert.ok(onBadDay.alerts.some((a) => a.kind === "fire-danger"));
   });
 
   it("folds a cluster's silent sensors into one gateway alert", () => {
@@ -250,6 +300,13 @@ describe("computeAlerts", () => {
     assert.equal(nw[0].children.length, 3);
   });
 
+  it("counts each hotspot once, against its nearest cluster", () => {
+    const now = 600;
+    const spot = { id: "h1", position: offsetPoint(gateways[0].position, 315, 500), time: now - 600, satellite: "NOAA 21", sensor: "VIIRS", confidence: 90 };
+    const result = run(history(now, () => 10), now, { hotspots: [spot] });
+    assert.deepEqual(kinds(result), ["hotspot:gateway-0"]);
+  });
+
   it("doesn't call a sensor pinned high during its fire alert stuck", () => {
     const now = 600;
     const flat = (id, t) => (id === "device-3" ? (t >= 200 ? 95 : 10) : 10);
@@ -278,4 +335,24 @@ describe("computeAlerts", () => {
     assert.deepEqual(ids(700), ids(900));
   });
 
+  it("estimates the front from the sensors' fire alerts and projects the next cluster", () => {
+    // A front moving SE at 2 m/s: every sensor it passes raises its fire alert.
+    const origin = gateways[0].position;
+    const { toXY } = projector(origin);
+    const arrival = new Map(
+      sensors.map((s) => {
+        const [x, y] = toXY(s.position);
+        return [s.device, 600 + (x * Math.sin((135 * Math.PI) / 180) + y * Math.cos((135 * Math.PI) / 180) + 400) / 2];
+      })
+    );
+    const now = arrival.get("device-4") + 120; // the Central cluster has tripped; the SE cluster hasn't
+    const result = run(history(now, (id, t) => (t >= arrival.get(id) ? 70 : 10)), now);
+    assert.ok(result.spread.ok, result.spread.reason);
+    assert.ok(Math.abs(result.spread.bearing - 135) < 8, `bearing ${result.spread.bearing}`);
+    assert.ok(Math.abs(result.spread.kmh - 7.2) < 1, `speed ${result.spread.kmh}`);
+    const spread = result.alerts.find((a) => a.kind === "spread");
+    assert.match(spread.title, /SE/);
+    assert.deepEqual(result.spread.projections.map((p) => p.gateway), ["gateway-2"]);
+    assert.ok(Math.abs(bearingDeg(gateways[0].position, gateways[2].position) - 135) < 15);
+  });
 });
