@@ -2,9 +2,13 @@ import { useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import AlertCard, { SeverityBadge } from "../components/AlertCard";
 import ErrorBoundary from "../components/ErrorBoundary";
+import SituationMap from "../components/SituationMap";
 import { notificationsSupported, playChime, unlockSound } from "../components/useNotifications";
 import { severityRank } from "../lib/alerts";
-import { DEFAULT_RULES, RULE_FIELDS } from "../lib/rules";
+import { DEA_HOTSPOTS_ABOUT, VICEMERGENCY_ABOUT } from "../lib/feeds";
+import { boundsAround } from "../lib/geo";
+import { BANDS, HOTSPOT_COLOUR, WARNING_COLOURS } from "../lib/risk";
+import { DEFAULT_RULES, DISTRICTS, RULE_FIELDS } from "../lib/rules";
 import { fmtAge, fmtTime } from "../lib/telemetry";
 
 const SECTIONS = [
@@ -20,6 +24,15 @@ const FILTERS = [
   ["info", "Info"],
 ];
 
+const LAYERS = [
+  ["risk", "Risk colours"],
+  ["spread", "Fire spread"],
+  ["hotspots", "Hotspots"],
+  ["incidents", "Incidents & warnings"],
+  ["burnt", "Burnt areas"],
+  ["areas", "Network areas"],
+];
+
 /** One sentence on what needs doing. */
 function summaryText(counts, watching) {
   const { active, critical, acknowledged, cleared } = counts;
@@ -29,6 +42,25 @@ function summaryText(counts, watching) {
   if (acknowledged) parts.push(`${acknowledged} acknowledged`);
   if (cleared) parts.push(`${cleared} cleared and awaiting review`);
   return `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}.`;
+}
+
+function DangerStrip({ danger, vic }) {
+  if (!danger) {
+    return vic.status === "off" ? null : (
+      <p className="danger-strip muted">
+        {vic.status === "loading" ? "Loading today's fire danger from VicEmergency…" : "Today's fire danger isn't available right now."}
+      </p>
+    );
+  }
+  return (
+    <p className={`danger-strip ${danger.escalate ? "is-raised" : ""}`}>
+      <span>
+        Fire danger today, {danger.district}: <strong>{danger.rating ?? "unknown"}</strong>
+      </span>
+      <span>{danger.ban ? <strong>Total fire ban in force</strong> : "No total fire ban"}</span>
+      <span className="muted">VicEmergency{vic.updated ? ` · ${fmtTime(vic.updated)}` : ""}</span>
+    </p>
+  );
 }
 
 function Queue({ alerts, statusFor, actions, now, selectedId, onSelect, onAct, operator, setOperator, nameRef, nameHint }) {
@@ -87,6 +119,117 @@ function Queue({ alerts, statusFor, actions, now, selectedId, onSelect, onAct, o
       {!groups.some(([, , items]) => items.length) && (
         <p className="empty-row queue-empty">{filter === "all" ? "Nothing open. New alerts appear here as they happen." : `No open ${filter} alerts.`}</p>
       )}
+    </section>
+  );
+}
+
+/** Devices with an open alert of this kind, folded ones included. */
+function openSubjects(alerts, kind) {
+  return new Set(alerts.flatMap((a) => [a, ...a.children]).filter((a) => a.kind === kind && a.end === null).map((a) => a.subject));
+}
+
+function Legend({ layers, spread }) {
+  return (
+    <div className="map-legend" aria-label="Map legend">
+      {layers.risk &&
+        Object.entries(BANDS).map(([key, b]) => (
+          <span key={key} className="legend-item">
+            <span className={`dot dot-${key}`} style={{ background: b.colour }} />
+            {b.label}
+          </span>
+        ))}
+      <span className="legend-item">
+        <span className="dot dot-silent" />
+        Silent
+      </span>
+      <span className="legend-item">
+        <span className="square" />
+        Gateway
+      </span>
+      {layers.hotspots && (
+        <span className="legend-item">
+          <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M7 1.5 13 12.5H1Z" fill={HOTSPOT_COLOUR} />
+          </svg>
+          Satellite hotspot, fading with age
+        </span>
+      )}
+      {layers.incidents && (
+        <span className="legend-item">
+          <span className="badge" style={{ background: WARNING_COLOURS.emergency }}>E</span>
+          <span className="badge" style={{ background: WARNING_COLOURS["watch-act"] }}>W</span>
+          <span className="badge" style={{ background: WARNING_COLOURS.advice }}>A</span>
+          Warnings · <span className="badge badge-plain">F</span> fire · <span className="badge badge-plain">P</span> planned burn
+        </span>
+      )}
+      {layers.spread && (
+        <span className="legend-item">
+          <span className="arrow" aria-hidden="true">→</span>
+          {spread?.ok ? "Estimated front" : `No front estimate: ${spread?.reason ?? "no sensor has raised a fire alert"}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MapPanel({ mesh, meshes, summary, risingIds, suspectIds, feeds, overlay, spread, layers, setLayers, focus, now, onPickDevice, overlayRadiusKm }) {
+  const [fitCommand, setFitCommand] = useState(null);
+  const meshPoints = [...mesh.gateways.map((g) => g.position).filter(Boolean), ...mesh.sensors.filter((s) => s.position).map((s) => s.position)];
+  const fit = (kind) => {
+    if (!meshPoints.length) return;
+    const points = kind === "region" ? [...meshPoints, ...overlay.hotspots.map((h) => h.position), ...overlay.incidents.map((i) => i.anchor)] : meshPoints;
+    setFitCommand({ bounds: boundsAround(points, kind === "region" ? 2 : 0.8), at: performance.now() });
+  };
+
+  return (
+    <section className="panel situation" aria-labelledby="situation-title">
+      <header className="panel-head">
+        <h2 id="situation-title">Situation</h2>
+        <span className="panel-meta">
+          <button type="button" className="text-action" onClick={() => fit("mesh")}>
+            Fit mesh
+          </button>{" "}
+          ·{" "}
+          <button type="button" className="text-action" onClick={() => fit("region")}>
+            Show {overlayRadiusKm} km around
+          </button>
+        </span>
+      </header>
+      <div className="chips" role="group" aria-label="Map layers">
+        {LAYERS.map(([key, label]) => {
+          const off = (key === "hotspots" && feeds.hotspots.status === "off") || ((key === "incidents" || key === "burnt") && feeds.vic.status === "off");
+          return (
+            <button
+              key={key}
+              type="button"
+              className="chip"
+              aria-pressed={layers[key] && !off}
+              disabled={off}
+              title={off ? "Switch the data source on under Data sources" : undefined}
+              onClick={() => setLayers((l) => ({ ...l, [key]: !l[key] }))}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <SituationMap
+        gateways={mesh.gateways}
+        sensors={mesh.sensors}
+        devices={summary.devices}
+        risingIds={risingIds}
+        meshes={meshes}
+        suspectIds={suspectIds}
+        hotspots={overlay.hotspots}
+        incidents={overlay.incidents}
+        spread={spread}
+        layers={layers}
+        focus={focus}
+        fitCommand={fitCommand}
+        now={now}
+        onPickDevice={onPickDevice}
+      />
+      <Legend layers={layers} spread={spread} />
     </section>
   );
 }
@@ -255,6 +398,55 @@ function Notifications({ notify, setNotify }) {
   );
 }
 
+function feedLine(feed, what, count) {
+  if (feed.status === "off") return "Off";
+  if (feed.status === "loading") return "Loading…";
+  if (feed.status === "error") return `Couldn't reach it (${feed.error}); retrying`;
+  return `${count} ${what} · updated ${fmtTime(feed.updated)}${feed.status === "stale" ? ` · last try failed (${feed.error})` : ""}`;
+}
+
+function Sources({ sources, setSources, feeds, overlay, rules, setRules, overlayRadiusKm }) {
+  return (
+    <section className="panel settings" aria-labelledby="sources-title">
+      <header className="panel-head">
+        <h2 id="sources-title">Data sources</h2>
+      </header>
+      <label className="switch">
+        <input type="checkbox" checked={sources.hotspots} onChange={() => setSources((s) => ({ ...s, hotspots: !s.hotspots }))} />
+        <span>
+          Satellite hotspots ·{" "}
+          <a className="text-action" href={DEA_HOTSPOTS_ABOUT} target="_blank" rel="noreferrer">
+            DEA Hotspots
+          </a>
+        </span>
+      </label>
+      <p className="settings-note">{feedLine(feeds.hotspots, `within ${overlayRadiusKm} km`, overlay.hotspots.length)}</p>
+      <label className="switch">
+        <input type="checkbox" checked={sources.vic} onChange={() => setSources((s) => ({ ...s, vic: !s.vic }))} />
+        <span>
+          Incidents, warnings and fire danger ·{" "}
+          <a className="text-action" href={VICEMERGENCY_ABOUT} target="_blank" rel="noreferrer">
+            VicEmergency
+          </a>
+        </span>
+      </label>
+      <p className="settings-note">{feedLine(feeds.vic, `fire-related within ${overlayRadiusKm} km`, overlay.incidents.filter((i) => i.fire).length)}</p>
+      <label className="field">
+        <span>Fire district</span>
+        <select value={rules.district} onChange={(e) => setRules((r) => ({ ...r, district: e.target.value }))}>
+          {DISTRICTS.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+      </label>
+      <p className="settings-note">
+        Satellite positions are accurate to a few hundred metres and arrive after each pass. For official warnings use
+        VicEmergency: this dashboard is not a warning service.
+      </p>
+    </section>
+  );
+}
+
 /** A number field that commits on blur or Enter, so typing "50" doesn't briefly apply "5". */
 function RuleField({ field, value, onCommit }) {
   const [draft, setDraft] = useState(String(value));
@@ -328,11 +520,21 @@ export default function Alerts() {
     header,
     data,
     alerts,
+    spread,
+    danger,
     statusFor,
     alertState,
     mesh,
+    summary,
+    meshes,
+    feeds,
+    overlay,
     rules,
     setRules,
+    sources,
+    setSources,
+    layers,
+    setLayers,
     notify,
     setNotify,
     selectedAlertId: selectedId,
@@ -356,6 +558,26 @@ export default function Alerts() {
     () => [...alerts].sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || b.start - a.start),
     [alerts]
   );
+  const selected = alerts.find((a) => a.id === selectedId) ?? null;
+  const suspectIds = useMemo(() => openSubjects(alerts, "fire-damage"), [alerts]);
+  const risingIds = useMemo(() => openSubjects(alerts, "rapid-rise"), [alerts]);
+  const focus = useMemo(() => {
+    if (!selected) return null;
+    const at = (id) => mesh.sensors.find((s) => s.device === id)?.position ?? mesh.gateways.find((g) => g.device === id)?.position;
+    const points = [
+      selected.position,
+      ...selected.related.map(at),
+      ...(selected.kind === "spread" ? (spread?.projections ?? []).map((p) => p.position) : []),
+    ].filter(Boolean);
+    return {
+      id: selected.id,
+      related: selected.related,
+      position: selected.position ?? points[0] ?? null,
+      bounds: points.length > 1 ? boundsAround(points, 0.3) : null,
+      zoom: selected.subjectKind === "external" ? 12 : 14,
+    };
+  }, [selected, mesh, spread]);
+
   const act = (alert, action, note) => {
     if (!alertState.operator.trim()) {
       setNameHint(true);
@@ -367,11 +589,17 @@ export default function Alerts() {
     return true;
   };
 
+  const pickDevice = (id) => {
+    const a = ordered.find((x) => statusFor(x) !== "resolved" && (x.subject === id || x.related.includes(id)));
+    if (a) setSelectedId(a.id);
+  };
+
   const watching = `${mesh.sensors.length} sensors and ${mesh.gateways.length} gateways`;
 
   return (
     <main className="canvas">
       {header("Alerts", summaryText(counts, watching))}
+      <DangerStrip danger={danger} vic={feeds.vic} />
       <div className="alerts-grid">
         <ErrorBoundary name="Alerts">
           <Queue
@@ -391,6 +619,24 @@ export default function Alerts() {
             nameHint={nameHint}
           />
         </ErrorBoundary>
+        <ErrorBoundary name="Situation map">
+          <MapPanel
+            mesh={mesh}
+            summary={summary}
+            risingIds={risingIds}
+            meshes={meshes}
+            suspectIds={suspectIds}
+            feeds={feeds}
+            overlay={overlay}
+            spread={spread}
+            layers={layers}
+            setLayers={setLayers}
+            focus={focus}
+            now={now}
+            onPickDevice={pickDevice}
+            overlayRadiusKm={rules.overlayRadiusKm}
+          />
+        </ErrorBoundary>
         <ErrorBoundary name="History">
           <History
             history={alertState.history}
@@ -404,6 +650,17 @@ export default function Alerts() {
         <div className="alerts-side">
           <ErrorBoundary name="Notifications">
             <Notifications notify={notify} setNotify={setNotify} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Data sources">
+            <Sources
+              sources={sources}
+              setSources={setSources}
+              feeds={feeds}
+              overlay={overlay}
+              rules={rules}
+              setRules={setRules}
+              overlayRadiusKm={rules.overlayRadiusKm}
+            />
           </ErrorBoundary>
           <ErrorBoundary name="Rules">
             <Rules rules={rules} setRules={setRules} />
