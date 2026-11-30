@@ -57,6 +57,22 @@ function reasonText(g) {
   return g.reason;
 }
 
+/**
+ * Which of a gateway's sensors are silent, when not all are reporting. Whether the mesh as a
+ * whole is cut off comes from the backend (the pill beside the gateway).
+ */
+function Health({ g, heard, silentIds }) {
+  const sensors = g.sensors ?? [];
+  const silent = sensors.filter((d) => silentIds.has(d));
+  if (!silent.length) return null;
+  const heardCount = sensors.filter((d) => heard.has(d)).length;
+  return (
+    <span className="loc-health">
+      {silent.length} of {heardCount} {heardCount === 1 ? "sensor" : "sensors"} silent: {silent.join(", ")}
+    </span>
+  );
+}
+
 export default function LocationPanel({
   locations,
   meshes = [],
@@ -64,6 +80,7 @@ export default function LocationPanel({
   selectedId,
   selectedGateway,
   silentIds,
+  stalled = false,
   onSelect,
   onCheck,
   checking,
@@ -126,6 +143,7 @@ export default function LocationPanel({
                     <Detail g={g} />
                   </span>
                 </button>
+                {!stalled && <Health g={g} heard={heard} silentIds={silentIds} />}
                 <span className="loc-checked">
                   <span className="num">
                     Checked {fmtTime(g.checkedAt)}, {reasonText(g)}
