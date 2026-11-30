@@ -42,3 +42,10 @@ npm run dev
 
 Open http://localhost:5173. Vite proxies `/api` to http://localhost:8000, so keep
 `./run.sh` (and its port-forward) running.
+
+## Tests
+
+```
+cd web
+npm test
+```

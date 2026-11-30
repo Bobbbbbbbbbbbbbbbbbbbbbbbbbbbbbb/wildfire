@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import useLocations from "../components/useLocations";
@@ -361,45 +362,48 @@ export default function Home() {
 
   return (
     <main className="canvas">
-        <header className="title-row">
-          <div>
-            <p className="scope">Wildfire IoT · minikube</p>
-            <h1>Sensor overview</h1>
-            <p className="finding">
-              {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
-              {widerOutage && (
-                <>
-                  {" "}
-                  <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
-                </>
-              )}
-            </p>
-          </div>
-          <div className="title-actions">
-            {error ? (
-              <span className="stamp stamp-error" role="status">
-                Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-                <button type="button" className="text-action" onClick={retry}>
-                  Retry
-                </button>
-              </span>
-            ) : (
-              <span className="stamp num" role="status">
-                {paused ? "Paused" : "Live"}
-                {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-              </span>
+      <header className="title-row">
+        <div>
+          <p className="scope">Wildfire IoT · minikube</p>
+          <h1>Sensor overview</h1>
+          <p className="finding">
+            {raw ? <Finding summary={summary} /> : "Connecting to the backend…"}
+            {widerOutage && (
+              <>
+                {" "}
+                <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
+              </>
             )}
-            <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-              {paused ? "Resume" : "Pause"}
-            </button>
-          </div>
-        </header>
+          </p>
+        </div>
+        <div className="title-actions">
+          {error ? (
+            <span className="stamp stamp-error" role="status">
+              Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+              <button type="button" className="text-action" onClick={retry}>
+                Retry
+              </button>
+            </span>
+          ) : (
+            <span className="stamp num" role="status">
+              {paused ? "Paused" : "Live"}
+              {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+            </span>
+          )}
+          <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+            {paused ? "Resume" : "Pause"}
+          </button>
+        </div>
+      </header>
 
-        {raw === null && !error ? (
-          <Skeleton />
-        ) : (
-          <div className="grid">
+      {raw === null && !error ? (
+        <Skeleton />
+      ) : (
+        <div className="grid">
+          <ErrorBoundary name="Key figures" wide>
             <Kpis summary={summary} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Network location" wide>
             <LocationPanel
               locations={locations}
               meshes={meshes}
@@ -411,12 +415,12 @@ export default function Home() {
               onCheck={checkLocation}
               checking={checking}
             />
+          </ErrorBoundary>
 
+          <ErrorBoundary name="Air quality chart">
             <section className="panel chart-panel" aria-labelledby="chart-title">
               <header className="panel-head">
-                <h2 id="chart-title">
-                  {sliceTitle}
-                </h2>
+                <h2 id="chart-title">{sliceTitle}</h2>
                 <div className="legend" aria-hidden="true">
                   <span className="legend-item">
                     <span className="swatch swatch-selected" />
@@ -473,12 +477,19 @@ export default function Home() {
                 </div>
               </div>
             </section>
+          </ErrorBoundary>
 
+          <ErrorBoundary name="Devices">
             <DeviceList summary={summary} meshes={meshes} selectedId={selectedId} onSelect={setPicked} meshStale={paused || meshError} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Latest heartbeats">
             <HeartbeatLog readings={readings} />
+          </ErrorBoundary>
+          <ErrorBoundary name="Feed">
             <Feed />
-          </div>
-        )}
+          </ErrorBoundary>
+        </div>
+      )}
     </main>
   );
 }

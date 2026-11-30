@@ -49,6 +49,13 @@ export function parseLogs(raw) {
   return out.sort((a, b) => a.t - b.t);
 }
 
+/** Largest value without spreading: Math.max(...values) throws past ~125k values. */
+export function maxOf(values, init = -Infinity) {
+  let m = init;
+  for (const v of values) if (v > m) m = v;
+  return m;
+}
+
 // Last reading at or before time t (rows sorted by time).
 function readingAt(rows, t) {
   let found = null;
