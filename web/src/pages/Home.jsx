@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import { SeverityBadge } from "../components/AlertCard";
 import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
@@ -342,6 +343,24 @@ function Skeleton() {
   );
 }
 
+/** The most pressing alerts, with a way to the Alerts tab. */
+function AlertBanner({ attention, onSelect }) {
+  if (!attention.length) return null;
+  const top = attention[0];
+  return (
+    <section className={`alert-banner is-${top.severity}`} aria-label="Alerts needing attention">
+      <SeverityBadge severity={top.severity} />
+      <span className="alert-banner-text">
+        <strong>{top.title}</strong> · {top.detail}
+        {attention.length > 1 ? ` ${attention.length - 1} more ${attention.length === 2 ? "alert needs" : "alerts need"} attention.` : ""}
+      </span>
+      <Link className="text-action" to="/alerts" onClick={() => onSelect(top.id)}>
+        Open alerts
+      </Link>
+    </section>
+  );
+}
+
 export default function Home() {
   const {
     header,
@@ -358,6 +377,8 @@ export default function Home() {
     meshError,
     paused,
     locations,
+    attention,
+    setSelectedAlertId,
   } = useOutletContext();
   const [picked, setPicked] = useState(null);
   const { now } = data;
@@ -392,6 +413,7 @@ export default function Home() {
           "Connecting to the backend…"
         )
       )}
+      <AlertBanner attention={attention} onSelect={setSelectedAlertId} />
 
       {data.readings === null && !data.error ? (
         <Skeleton />

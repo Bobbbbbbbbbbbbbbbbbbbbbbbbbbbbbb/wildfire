@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom
 import Rail from "./components/Rail";
 import useDashboard from "./components/useDashboard";
 import { fmtTime } from "./lib/telemetry";
+import Alerts from "./pages/Alerts";
 import Home from "./pages/Home";
 import Outages from "./pages/Outages";
 
@@ -32,7 +33,8 @@ function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
 }
 
 // Shared page chrome: the side rail stays put while the routed page swaps in. The dashboard's
-// data lives here too, above the pages, so they share one poll of the backend.
+// data and alerts live here too, above the pages, so they share one poll of the backend and
+// the alerts (and their notifications) keep running whichever page is open.
 function Layout() {
   const dash = useDashboard();
   const { data, paused, setPaused, stalled, summary } = dash;
@@ -61,7 +63,7 @@ function Layout() {
 
   return (
     <div className="shell">
-      <Rail />
+      <Rail attention={dash.attention.length} />
       <Outlet context={{ ...dash, header }} />
     </div>
   );
@@ -74,6 +76,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="outages" element={<Outages />} />
+          <Route path="alerts" element={<Alerts />} />
           {/* Add new pages here, e.g. <Route path="devices" element={<Devices />} /> */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

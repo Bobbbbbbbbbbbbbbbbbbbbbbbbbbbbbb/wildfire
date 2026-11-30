@@ -1222,3 +1222,472 @@ h1 {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+
+/* ---------- Alerts tab ---------- */
+.rail-item .rail-badge {
+  position: absolute;
+  top: 5px;
+  right: 9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--negative);
+  color: #1a0910;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Severity: an icon and a word, so colour never carries it alone. */
+.sev {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sev-critical {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+.sev-warning {
+  background: #2a2213;
+  color: var(--warning);
+}
+.sev-info {
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -8px 0 20px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.alert-banner-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+.alert-banner-text strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.alert-banner .text-action {
+  flex: none;
+}
+
+.alerts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-areas:
+    "queue side"
+    "history side";
+  /* The settings column spans both rows; history follows the queue straight after. */
+  grid-template-rows: auto 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+.alerts-grid > .queue,
+.alerts-grid > .panel-error:nth-child(1) {
+  grid-area: queue;
+}
+.alerts-grid > .history {
+  grid-area: history;
+}
+.alerts-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.queue {
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  position: sticky;
+  top: 16px;
+}
+.operator {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.operator-hint {
+  margin: -4px 0 10px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip:not(:disabled):hover {
+    color: var(--text);
+  }
+}
+
+.queue-group h3,
+.subhead {
+  margin: 14px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+}
+.queue-group .muted {
+  font-weight: 400;
+}
+.queue-empty {
+  padding: 8px 0;
+}
+.alert-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.alert-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--ground);
+  padding: 10px 12px;
+}
+/* Selection is the style's one move: the accent line, here the card's border. */
+.alert-card.is-selected {
+  border-color: var(--accent);
+}
+.alert-card.is-cleared .alert-title,
+.alert-card.is-acknowledged .alert-title {
+  color: var(--muted);
+}
+.alert-main {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.alert-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.alert-time {
+  color: var(--faint);
+  font-size: 12px;
+}
+.alert-title {
+  color: var(--text);
+  font-weight: 600;
+}
+.alert-detail {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.alert-evidence,
+.alert-children {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.alert-children {
+  list-style: none;
+  padding-left: 10px;
+  border-left: 1px solid var(--rule);
+}
+.alert-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.alert-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+.alert-status {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.alert-foot .button {
+  flex: none;
+}
+.alert-resolve {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.alert-resolve label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.alert-resolve-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Form controls */
+.canvas input:not([type="checkbox"]),
+.canvas select {
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--ground);
+  color: var(--text);
+  font: inherit;
+}
+.canvas input::placeholder {
+  color: var(--faint);
+}
+.canvas input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+}
+
+/* History */
+.table-scroll {
+  overflow-x: auto;
+}
+.history-table td {
+  white-space: normal;
+  vertical-align: top;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.history-table td.history-time,
+.history-table td.history-lasted {
+  white-space: nowrap;
+}
+.history-alert .row-select {
+  height: auto;
+  min-height: 24px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  text-align: left;
+}
+.history-table tr.is-child .history-alert {
+  padding-left: 16px;
+}
+.history-outcome {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.history-more {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.activity {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.activity strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.history-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.text-action.danger {
+  color: var(--pill-negative-ink);
+}
+
+/* Settings panels */
+.settings .switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0 4px;
+  cursor: pointer;
+}
+.settings .field {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.settings-note {
+  margin: 4px 0 6px 26px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings .field + .settings-note,
+.rules > .settings-note {
+  margin-left: 0;
+}
+.rules fieldset {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+.rules legend {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+.rules .field.rule {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.rule-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rule-input input {
+  width: 76px;
+  text-align: right;
+}
+.rule-input .unit {
+  min-width: 64px;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .alerts-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "queue"
+      "history"
+      "side";
+  }
+  .queue {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* History rows stack: time and duration, then the alert, then what happened. */
+  .history-table thead {
+    display: none;
+  }
+  .history-table,
+  .history-table tbody {
+    display: block;
+  }
+  .history-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .history-table td,
+  .history-table td + td {
+    height: auto;
+    padding: 0;
+    border-top: 0;
+  }
+  .history-table td.history-time {
+    grid-area: 1 / 1;
+    text-align: left;
+  }
+  .history-table td.history-lasted {
+    grid-area: 1 / 2;
+  }
+  .history-table td.history-alert {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .history-table td.history-outcome {
+    grid-area: 3 / 1 / 4 / 3;
+  }
+  .history-table tr.is-child .history-alert {
+    padding-left: 12px;
+  }
+  .alert-banner {
+    flex-wrap: wrap;
+  }
+  .alert-foot {
+    flex-wrap: wrap;
+  }
+  .rail-item .rail-badge {
+    top: 6px;
+    right: 4px;
+  }
+  .settings-note {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip {
+    transition: none;
+  }
+}
