@@ -9,11 +9,17 @@ export default defineConfig({
       tailwindcss(),
   ],
   server: {
+    // Both go to the dashboard's nginx, port-forwarded by run.sh: /api to the backend,
+    // /feeds to the outside fire data (see default.conf.template).
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-      }
+      },
+      '/feeds': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
     }
   }
 })
