@@ -40,13 +40,13 @@ npm i
 npm run dev
 ```
 
-Open http://localhost:5173. Vite proxies `/api` to http://localhost:8000, so keep
-`./run.sh` (and its port-forward) running.
+Open http://localhost:5173. Vite proxies `/api` and `/feeds` to http://localhost:8000, so
+keep `./run.sh` (and its port-forward) running.
 
-## Alerts
+## Alerts and map overlays
 
 The Alerts tab (`/alerts`) works out alerts in the browser from the heartbeat log, the
-backend's mesh state (`GET /meshes`) and the mesh layout.
+backend's mesh state (`GET /meshes`), the mesh layout and two public feeds.
 
 - **Fire alert**: the sensor's own (`fireAlertStatus` 2). Each sensor learns its clean air and
   alerts once several readings in a row are well above it, so the dashboard keeps no alert
@@ -65,15 +65,34 @@ backend's mesh state (`GET /meshes`) and the mesh layout.
 - **No heartbeats from any device**: more likely the backend or broker than the field.
 - **Data quality**: stuck readings, one-reading spikes, duplicate heartbeats (another client
   publishing under a sensor's name), and devices that aren't in `topology.json`.
+- **Outside data**: satellite hotspots and VicEmergency fire incidents and warnings near the
+  mesh, and an Extreme or Catastrophic fire danger rating or total fire ban in your district.
 
-A sensor alert is critical when a neighbour within 800 m is also alerting or rising. Once
+A sensor alert is critical when a neighbour within 800 m is also alerting or rising, or a
+satellite hotspot is within 3 km, and on Extreme, Catastrophic and total fire ban days. Once
 three sensors have raised fire alerts, a plane fitted to their alert times gives the front's
-direction and speed, and the projected arrival at the next cluster.
+direction and speed; the map draws it and the projected arrival at the next cluster. The map
+colours sensors Fire alert, Rising or Normal, and marks a gateway that's down in red.
 
-Rules are set on the tab. Rules, acknowledgements (who and when), alert history and
-notification settings are kept in the browser's localStorage until the backend can store
-them, so each browser has its own. Notifications are desktop notifications and a chime from
-an open tab; SMS and email need the backend.
+Rules (rapid rise, neighbours, data quality, outside data), the fire district (default
+Central) and map layers are set on the tab. Rules, acknowledgements (who and when), alert
+history and notification settings are kept in the browser's localStorage until the backend
+can store them, so each browser has its own. Notifications are desktop notifications and a
+chime from an open tab; SMS and email need the backend.
+
+### Outside data
+
+- Satellite hotspots from [DEA Hotspots](https://hotspots.dea.ga.gov.au/) (Geoscience
+  Australia), last three days.
+- Incidents, warnings, burnt areas, fire danger ratings and total fire bans from
+  [VicEmergency](https://emergency.vic.gov.au/).
+
+The browser fetches both through nginx at `/feeds/hotspots` and `/feeds/vicemergency`
+(`web/default.conf.template`), because VicEmergency's CDN doesn't send CORS headers reliably.
+nginx looks the hosts up per request, so without internet the dashboard still runs and only
+the feeds fail; responses are cached for a minute so open dashboards share one request.
+
+This dashboard is not a warning service. For official warnings, use VicEmergency.
 
 ## Tests
 

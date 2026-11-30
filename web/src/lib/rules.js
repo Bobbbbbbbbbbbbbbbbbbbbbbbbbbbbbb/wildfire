@@ -14,6 +14,7 @@ export const DEFAULT_RULES = {
   hotspotRadiusKm: 10,
   hotspotMaxAgeH: 24,
   incidentRadiusKm: 20,
+  overlayRadiusKm: 50,
   spreadWindowMin: 60,
   escalateOnDangerDays: true,
   district: "Central",
@@ -31,6 +32,7 @@ export const RULE_FIELDS = [
   { group: "Outside data", key: "hotspotRadiusKm", label: "Hotspots within", unit: "km", min: 1, max: 200, step: 1 },
   { group: "Outside data", key: "hotspotMaxAgeH", label: "Hotspots newer than", unit: "h", min: 1, max: 72, step: 1 },
   { group: "Outside data", key: "incidentRadiusKm", label: "Incidents within", unit: "km", min: 1, max: 200, step: 1 },
+  { group: "Outside data", key: "overlayRadiusKm", label: "Map overlays within", unit: "km", min: 5, max: 300, step: 5 },
   { group: "Spread", key: "spreadWindowMin", label: "Spread estimate looks back", unit: "min", min: 10, max: 720, step: 5 },
 ];
 
