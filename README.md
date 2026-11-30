@@ -25,5 +25,6 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 
 # 4. Open dashboard at https://localhost:8000
 ```
+note: when testing fire, it will take some time to establish a proper baseline.
 
 Run script assumes minikube is used. It builds the images, deploys everything to the cluster and forwards the dashboard to `localhost:8000`.
