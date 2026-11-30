@@ -1,14 +1,11 @@
-import { Fragment, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import ErrorBoundary from "../components/ErrorBoundary";
 import HeartbeatLog from "../components/HeartbeatLog";
 import LocationPanel from "../components/LocationPanel";
 import RiskChart from "../components/RiskChart";
 import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
-import useHeartbeats from "../components/useHeartbeats";
-import useLocations from "../components/useLocations";
-import useMeshes from "../components/useMeshes";
-import { createClock } from "../lib/clock";
+import { meshState } from "../lib/mesh";
 import {
   SILENT_AFTER_S,
   WINDOW_S,
@@ -17,10 +14,7 @@ import {
   fmtSpan,
   fmtSpanWords,
   fmtTime,
-  heartbeatInterval,
-  summarize,
 } from "../lib/telemetry";
-import { meshFrom, meshState, splitByRegistry } from "../lib/mesh";
 
 const DEFAULT_SLICE = { mode: "follow", startAgo: WINDOW_S, endAgo: 0 };
 
@@ -348,68 +342,32 @@ function Skeleton() {
   );
 }
 
-function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
-  if (error) {
-    return (
-      <span className="stamp stamp-error" role="status">
-        Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-        <button type="button" className="text-action" onClick={onRetry}>
-          Retry
-        </button>
-      </span>
-    );
-  }
-  if (stalled) {
-    return (
-      <span className="stamp stamp-warn num" role="status" title="The backend answers, but no device has reported">
-        Stalled · last heartbeat {fmtTime(newest)}
-      </span>
-    );
-  }
-  return (
-    <span className="stamp num" role="status">
-      {paused ? "Paused" : "Live"}
-      {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-    </span>
-  );
-}
-
 export default function Home() {
-  const [clock] = useState(createClock);
-  const [paused, setPaused] = useState(false);
+  const {
+    header,
+    data,
+    summary,
+    readings,
+    unregistered,
+    interval,
+    stalled,
+    cutOff,
+    meshes,
+    widerOutage,
+    meshesDown,
+    meshError,
+    paused,
+    locations,
+  } = useOutletContext();
   const [picked, setPicked] = useState(null);
-  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
-  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
+  const { now } = data;
 
-  const { registry } = useMemo(() => meshFrom(locations), [locations]);
-  const { accepted: readings, unregistered } = useMemo(
-    () => splitByRegistry(allReadings ?? [], registry),
-    [allReadings, registry]
-  );
-  const summary = useMemo(() => summarize(readings, now), [readings, now]);
-  const interval = useMemo(() => heartbeatInterval(summary.live), [summary]);
-
-  // The backend answers but nothing has reported for longer than the silence threshold:
-  // either every device lost contact or the backend stopped receiving from the broker.
-  const stalled =
-    !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
-      ? { since: summary.newest, age: now - summary.newest }
-      : null;
-  const selectedId =
-    summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
+  const selectedId = summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const isStalled = stalled !== null;
-  // Meshes none of whose sensors is heard, as the backend classifies them (GET /meshes).
-  // While the whole feed is stalled, that says more about the backend than about any mesh.
-  const cutOff = useMemo(
-    () => (isStalled ? [] : meshes.filter((m) => m.classification === "sensors-lost" || m.classification === "mesh-outage")),
-    [isStalled, meshes]
-  );
-  const silentIds = useMemo(() => new Set(summary.silent.map((d) => d.id)), [summary]);
+  const silentIds = new Set(summary.silent.map((d) => d.id));
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
   const sliceTitle = slice.following
@@ -418,36 +376,24 @@ export default function Home() {
 
   return (
     <main className="canvas">
-      <header className="title-row">
-        <div>
-          <p className="scope">Wildfire IoT · minikube</p>
-          <h1>Sensor overview</h1>
-          <p className="finding">
-            {allReadings ? <Finding summary={summary} stalled={stalled} cutOff={cutOff} /> : "Connecting to the backend…"}
+      {header(
+        "Sensor overview",
+        data.readings ? (
+          <>
+            <Finding summary={summary} stalled={stalled} cutOff={cutOff} />
             {widerOutage && !stalled && (
               <>
                 {" "}
                 <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
               </>
             )}
-          </p>
-        </div>
-        <div className="title-actions">
-          <Stamp
-            error={error}
-            stalled={stalled}
-            paused={paused}
-            lastGood={lastGood}
-            newest={summary.newest}
-            onRetry={retry}
-          />
-          <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-            {paused ? "Resume" : "Pause"}
-          </button>
-        </div>
-      </header>
+          </>
+        ) : (
+          "Connecting to the backend…"
+        )
+      )}
 
-      {allReadings === null && !error ? (
+      {data.readings === null && !data.error ? (
         <Skeleton />
       ) : (
         <div className="grid">
@@ -456,16 +402,16 @@ export default function Home() {
           </ErrorBoundary>
           <ErrorBoundary name="Network location" wide>
             <LocationPanel
-              locations={locations}
+              locations={locations.locations}
               meshes={meshes}
-              error={locError}
+              error={locations.error}
               selectedId={selectedId}
               selectedGateway={pickedGateway}
               silentIds={silentIds}
               stalled={Boolean(stalled)}
               onSelect={setPicked}
-              onCheck={checkLocation}
-              checking={checking}
+              onCheck={locations.check}
+              checking={locations.checking}
             />
           </ErrorBoundary>
 
