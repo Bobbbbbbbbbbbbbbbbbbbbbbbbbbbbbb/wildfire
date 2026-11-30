@@ -16,7 +16,7 @@ function Mark() {
   );
 }
 
-export default function Rail() {
+export default function Rail({ attention = 0 }) {
   return (
     <nav className="rail" aria-label="Main">
       <Link className="rail-mark" to="/" aria-label="Wildfire IoT home" title="Wildfire IoT">
@@ -33,6 +33,22 @@ export default function Rail() {
           <path d="M12 4 3 20h18L12 4Z" strokeLinejoin="round" />
           <path d="M12 10v4M12 17h.01" strokeLinecap="round" />
         </svg>
+      </NavLink>
+      <NavLink
+        className="rail-item"
+        to="/alerts"
+        aria-label={attention ? `Alerts, ${attention} need attention` : "Alerts"}
+        title="Alerts"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z" strokeLinejoin="round" />
+          <path d="M10 20.5a2 2 0 0 0 4 0" strokeLinecap="round" />
+        </svg>
+        {attention > 0 && (
+          <span className="rail-badge num" aria-hidden="true">
+            {attention > 99 ? "99+" : attention}
+          </span>
+        )}
       </NavLink>
     </nav>
   );
