@@ -17,7 +17,10 @@ In addition, our system also uses Telstra's Loss of Connectivity and Location Re
 # 1. Start your cluster (e.g. minikube)
 minikube start
 
-# 2. Run run script
+# 2. Add your Telstra sandbox API token
+kubectl create secret generic telstra --from-literal=token=<your token>
+
+# 3. Run run script
 ./run.sh
 
 # 3. Run frontend locally
@@ -28,7 +31,7 @@ npm run dev
 
 Run script assumes minikube is used.
 
-The run script exposes backend server's port 8080, and port forwards it to localhost port 8080. Frontend is run locally. Access it at `localhost:5173`. Setup this way for easy access to npm dev stuff like hot reloading.
+The run script exposes backend server's port 8080, and port forwards it to localhost port 8080. Frontend is run locally. Access it at `localhost:8000`. Setup this way for easy access to npm dev stuff like hot reloading.
 
 
 
