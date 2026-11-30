@@ -24,6 +24,12 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 ./run.sh
 
 # 4. Open dashboard at https://localhost:8000
+
+# 5. Play around!
+# Try out the fire simulator with "Start fire replay"
+# We're using mock data for the location and connectivity APIs, which you can test out with "Check now"
+# and "Cut/Restore SIM" respectively
+# Outage data pulls from the sandbox and is available at http://localhost:8000/outages
 ```
 note: when testing fire, it will take some time to establish a proper baseline.
 
