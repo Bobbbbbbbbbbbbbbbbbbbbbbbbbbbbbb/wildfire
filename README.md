@@ -1,6 +1,6 @@
 ## ApiNet - Wildfire Detection System Using IoT
 
-A wildfire detection system that involves the use of IoT devices, such as sensors, connected to a local mesh in different areas through LoRa, a low-power, long-range wireless radio link. The meshes are created in locations to be monitored for wildfire detection, and each mesh has a gateway that communicates with a server, that is connected to all the meshes, through a broker using the MQTT protocol. When the IoT devices experience an outage, it is difficult to tell whether it is caused by the fire or by a network outage, which may cause cases of false positives. The goal of our system is for it to still be able to prevent wildfires regardless of outages, whether that would be caused by planned network outages or by the result of the fire.
+A wildfire detection system that involves the use of IoT devices, such as sensors, connected to a local mesh in different areas through LoRa, a low-power, long-range wireless radio link. The meshes are created in locations to be monitored for wildfire detection, and each mesh has a gateway that communicates with a server, that is connected to all the meshes, through a broker using the MQTT protocol. When the IoT devices experience an outage, it is difficult to tell whether it is caused by the fire or by a network outage, which may cause cases of false positives. The goal of our system is for it to still be able to detect and enable early responses to wildfires regardless of outages, whether that would be caused by planned network outages or by the result of the fire.
 
 The scope of our prototype is limited to focusing on the server, which is more to how the system responds to planned outages from Telstra's Network Availability API and other device outages, as well as how the system interprets data sent by the devices. Our prototype involves several identical simulations of IoT devices that are grouped into clusters by the postcode for each location they are assigned to. These simulated devices are programmed to send heartbeat signals to the gateway, which then sends that signal to the server using MQTT protocol, to notify the server that the device is still running. If a device has not sent a heartbeat signal for a certain amount of time, the gateway sends a last will on behalf of the device, telling the server that the device has gone offline. Aside from that, the system also takes the network outages into account, ignoring the last will to prevent false positives. All the information about the status of devices and any outages are monitored through a web application connected to the server.
 
@@ -24,11 +24,4 @@ kubectl create secret generic telstra --from-literal=token=<your token>
 ./run.sh
 ```
 
-Run script assumes minikube is used.
-
-The run script exposes backend server's port 8080, and port forwards it to localhost port 8080. Frontend is run locally. Access it at `localhost:8000`. Setup this way for easy access to npm dev stuff like hot reloading.
-
-
-
-
-
+Run script assumes minikube is used. It builds the images, deploys everything to the cluster and forwards the dashboard to `localhost:8000`.
