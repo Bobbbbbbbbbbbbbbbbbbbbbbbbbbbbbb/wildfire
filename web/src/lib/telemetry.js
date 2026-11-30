@@ -153,13 +153,14 @@ export function summarize(readings, now) {
   const highest = live[0] ?? null;
   const lastMinute = readings.length - upperBound(readings, now - 60);
   const alerts = live.filter((d) => d.fire);
+  const newest = readings.length ? readings[readings.length - 1].t : null;
 
   console.assert(
     live.length + devices.filter((d) => d.silent).length === devices.length,
     "device counts do not add up"
   );
 
-  return { devices, live, highest, lastMinute, alerts };
+  return { devices, live, highest, lastMinute, alerts, newest };
 }
 
 /** Round, even axis steps with the top tick above the maximum. */

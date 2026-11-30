@@ -8,6 +8,7 @@ import TimeSlice, { MIN_SPAN } from "../components/TimeSlice";
 import useHeartbeats from "../components/useHeartbeats";
 import useLocations from "../components/useLocations";
 import useMeshes from "../components/useMeshes";
+import { createClock } from "../lib/clock";
 import {
   SILENT_AFTER_S,
   WINDOW_S,
@@ -63,9 +64,12 @@ function LockIcon({ locked }) {
   );
 }
 
-function Finding({ summary }) {
+function Finding({ summary, stalled }) {
   const { live, highest, alerts, devices } = summary;
   if (!devices.length) return "Waiting for the first heartbeat from a device.";
+  if (stalled) {
+    return `No heartbeat from any device for ${fmtAge(stalled.age)}. The devices may be fine: the backend may have stopped receiving from the broker.`;
+  }
   if (!live.length) return `No device has reported in the last ${SILENT_AFTER_S} s.`;
   if (alerts.length) {
     const d = alerts[0];
@@ -297,21 +301,55 @@ function Skeleton() {
   );
 }
 
+function Stamp({ error, stalled, paused, lastGood, newest, onRetry }) {
+  if (error) {
+    return (
+      <span className="stamp stamp-error" role="status">
+        Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
+        <button type="button" className="text-action" onClick={onRetry}>
+          Retry
+        </button>
+      </span>
+    );
+  }
+  if (stalled) {
+    return (
+      <span className="stamp stamp-warn num" role="status" title="The backend answers, but no device has reported">
+        Stalled · last heartbeat {fmtTime(newest)}
+      </span>
+    );
+  }
+  return (
+    <span className="stamp num" role="status">
+      {paused ? "Paused" : "Live"}
+      {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
+    </span>
+  );
+}
+
 export default function Home() {
+  const [clock] = useState(createClock);
   const [paused, setPaused] = useState(false);
   const [picked, setPicked] = useState(null);
-  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused);
+  const { readings: allReadings, error, lastGood, now, retry } = useHeartbeats(paused, clock);
 
   const readings = useMemo(() => allReadings ?? [], [allReadings]);
   const summary = useMemo(() => summarize(readings, now), [readings, now]);
+
+  // The backend answers but nothing has reported for longer than the silence threshold:
+  // either every device lost contact or the backend stopped receiving from the broker.
+  const stalled =
+    !error && summary.newest !== null && now - summary.newest > SILENT_AFTER_S
+      ? { since: summary.newest, age: now - summary.newest }
+      : null;
   const selectedId =
     summary.devices.find((d) => d.id === picked)?.id ?? summary.highest?.id ?? null;
   const selected = summary.devices.find((d) => d.id === selectedId);
   // Gateways send no readings, so picking one only selects it in the location panel;
   // the chart and device list keep their sensor.
   const pickedGateway = picked?.startsWith("gateway-") ? picked : null;
-  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused);
-  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused);
+  const { locations, error: locError, check: checkLocation, checking } = useLocations(paused, clock);
+  const { meshes, widerOutage, meshesDown, error: meshError } = useMeshes(paused, clock);
   const silentIds = useMemo(() => new Set(summary.devices.filter((d) => d.silent).map((d) => d.id)), [summary]);
   const from = readings[0]?.t ?? now - WINDOW_S;
   const slice = useSlice(now, from);
@@ -326,8 +364,8 @@ export default function Home() {
           <p className="scope">Wildfire IoT · minikube</p>
           <h1>Sensor overview</h1>
           <p className="finding">
-            {allReadings ? <Finding summary={summary} /> : "Connecting to the backend…"}
-            {widerOutage && (
+            {allReadings ? <Finding summary={summary} stalled={stalled} /> : "Connecting to the backend…"}
+            {widerOutage && !stalled && (
               <>
                 {" "}
                 <span className="pill pill-negative">Wider outage</span> {meshesDown.length} locations are cut off.
@@ -336,19 +374,14 @@ export default function Home() {
           </p>
         </div>
         <div className="title-actions">
-          {error ? (
-            <span className="stamp stamp-error" role="status">
-              Backend unreachable{lastGood ? ` · last good ${fmtTime(lastGood)}` : ""}
-              <button type="button" className="text-action" onClick={retry}>
-                Retry
-              </button>
-            </span>
-          ) : (
-            <span className="stamp num" role="status">
-              {paused ? "Paused" : "Live"}
-              {lastGood ? ` · updated ${fmtTime(lastGood)}` : ""}
-            </span>
-          )}
+          <Stamp
+            error={error}
+            stalled={stalled}
+            paused={paused}
+            lastGood={lastGood}
+            newest={summary.newest}
+            onRetry={retry}
+          />
           <button type="button" className="button" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
             {paused ? "Resume" : "Pause"}
           </button>
